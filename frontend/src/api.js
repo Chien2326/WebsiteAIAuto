@@ -31,3 +31,27 @@ export async function api(path, options = {}) {
   }
   return result;
 }
+
+// Fetches a file (GET, or POST when a body is given) and saves it as `filename`.
+export async function downloadFile(path, filename, body) {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    method: body ? "POST" : "GET",
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    const result = await response.json().catch(() => null);
+    const message = typeof result?.detail === "string" ? result.detail : "Không thể tải tệp. Vui lòng thử lại.";
+    throw new Error(message);
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

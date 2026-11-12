@@ -27,91 +27,6 @@ export function HomePage() {
   );
 }
 
-export function PricingPage() {
-  const [selectedPlan, setSelectedPlan] = useState("creator");
-  const plans = [
-    {
-      id: "free",
-      name: "Dùng thử",
-      description: "Bắt đầu khám phá các công cụ sáng tạo AI.",
-      price: "0đ",
-      period: "mãi mãi",
-      features: ["10 credit khởi tạo khi đăng ký", "Truy cập công cụ tạo ảnh", "Trải nghiệm tạo video và website"],
-      action: "Bắt đầu miễn phí",
-    },
-    {
-      id: "creator",
-      name: "Creator",
-      description: "Dành cho nhà sáng tạo nội dung độc lập.",
-      price: "199.000đ",
-      period: "/ tháng",
-      features: ["Bao gồm các công cụ AI sáng tạo", "Phù hợp cho dự án cá nhân", "Hỗ trợ qua email"],
-      action: "Chọn Creator",
-      featured: true,
-    },
-    {
-      id: "studio",
-      name: "Studio",
-      description: "Dành cho nhóm nhỏ và nhu cầu chuyên nghiệp.",
-      price: "499.000đ",
-      period: "/ tháng",
-      features: ["Bao gồm các công cụ AI sáng tạo", "Phù hợp cho quy trình của studio", "Liên hệ để tư vấn nhu cầu"],
-      action: "Chọn Studio",
-    },
-  ];
-  const selected = plans.find((plan) => plan.id === selectedPlan);
-
-  return (
-    <main className="pricing-page">
-      <header className="pricing-heading">
-        <span className="pricing-eyebrow">BẢNG GIÁ WEB AIAUTO</span>
-        <h1>Chọn gói phù hợp với <span>cách bạn sáng tạo.</span></h1>
-        <p>Bắt đầu miễn phí, nâng cấp khi bạn cần thêm không gian để phát triển ý tưởng.</p>
-        <span className="pricing-sample-note">Giá mẫu tham khảo · Chưa phải giá bán chính thức</span>
-      </header>
-
-      <section className="pricing-grid" aria-label="Các gói dịch vụ">
-        {plans.map((plan) => (
-          <article
-            key={plan.id}
-            className={`pricing-card${plan.featured ? " is-featured" : ""}${selectedPlan === plan.id ? " is-selected" : ""}`}
-          >
-            {plan.featured && <span className="pricing-popular">PHỔ BIẾN</span>}
-            <div className="pricing-plan-heading">
-              <h2>{plan.name}</h2>
-              <p>{plan.description}</p>
-            </div>
-            <div className="pricing-amount"><strong>{plan.price}</strong><span>{plan.period}</span></div>
-            <button
-              type="button"
-              className={`pricing-select${selectedPlan === plan.id ? " is-selected" : ""}`}
-              aria-pressed={selectedPlan === plan.id}
-              onClick={() => setSelectedPlan(plan.id)}
-            >
-              {selectedPlan === plan.id ? "Đã chọn gói này" : plan.action}
-            </button>
-            <div className="pricing-divider" />
-            <p className="pricing-includes">Gói này bao gồm:</p>
-            <ul>
-              {plan.features.map((feature) => <li key={feature}><span aria-hidden="true">✓</span>{feature}</li>)}
-            </ul>
-          </article>
-        ))}
-      </section>
-
-      {selected && (
-        <div className="pricing-next-step">
-          <p>Đang chọn <strong>{selected.name}</strong></p>
-          {selected.id === "studio"
-            ? <Link className="pricing-continue" to="/contact">Trao đổi với chúng tôi <span aria-hidden="true">→</span></Link>
-            : <Link className="pricing-continue" to="/register">Tiếp tục đăng ký <span aria-hidden="true">→</span></Link>}
-        </div>
-      )}
-      <p className="pricing-disclaimer">Giá và quyền lợi trả phí trên trang này là nội dung mẫu để tham khảo. Thanh toán và giới hạn gói chưa được kết nối; vui lòng xác nhận thông tin trước khi công bố.</p>
-    </main>
-  );
-}
-
 export function AuthPage({ mode }) {
   const isRegister = mode === "register";
   const { user, config, login, register } = useAuth();
@@ -213,6 +128,9 @@ export function Dashboard() {
     { href: "/image", icon: "🎨", title: "Tạo hình ảnh", description: "Tạo hình ảnh từ prompt." },
     { href: "/video", icon: "🎬", title: "Tạo video", description: "Tạo video bằng AI." },
     { href: "/website", icon: "🌐", title: "Tạo website", description: "Tự động xây dựng website." },
+    { href: "/library", icon: "🗂", title: "Thư viện", description: "Xem lại và tải về các tác phẩm đã tạo." },
+    { href: "/sites", icon: "🚀", title: "Website của tôi", description: "Chỉnh sửa, xuất bản và tải về website đã lưu." },
+    { href: "/billing", icon: "◈", title: "Credit & thanh toán", description: "Xem số dư, mua thêm credit và lịch sử giao dịch." },
   ];
   return (
     <section className="dashboard">
@@ -223,61 +141,6 @@ export function Dashboard() {
           <div className="tool-icon">{tool.icon}</div><h2>{tool.title}</h2><p>{tool.description}</p>
         </Link>)}
       </div>
-    </section>
-  );
-}
-
-export function AdminDashboard() {
-  const [userCount, setUserCount] = useState(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    api("/api/admin/summary").then((summary) => setUserCount(summary.user_count)).catch((requestError) => setError(requestError.message));
-  }, []);
-
-  return (
-    <section className="dashboard admin-page">
-      <div className="admin-page-heading">
-        <div><span className="admin-eyebrow">ADMINISTRATION</span><h1>Khu vực quản trị</h1><p>Quản lý và theo dõi hệ thống tại đây.</p></div>
-        <span className="admin-status"><span /> Đang hoạt động</span>
-      </div>
-      {error && <p className="login-error" role="alert">{error}</p>}
-      <div className="tool-grid admin-grid">
-        <Link to="/admin/users" className="tool-card">
-          <div className="admin-card-icon" aria-hidden="true">♙</div>
-          <span className="admin-card-label">TÀI KHOẢN</span><h2>Người dùng</h2>
-          <p>Quản lý danh sách và vai trò người dùng.</p>
-          <strong className="admin-card-metric">{userCount ?? "…"} <span>tài khoản</span></strong>
-          <span className="admin-card-link">Xem danh sách <span aria-hidden="true">→</span></span>
-        </Link>
-      </div>
-    </section>
-  );
-}
-
-export function AdminUsers() {
-  const [users, setUsers] = useState(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    api("/api/admin/users").then(setUsers).catch((requestError) => setError(requestError.message));
-  }, []);
-
-  return (
-    <section className="dashboard admin-page">
-      <div className="admin-page-heading">
-        <div><span className="admin-eyebrow">ADMINISTRATION / USERS</span><h1>Quản lý người dùng</h1><p>Xem tài khoản và vai trò trong hệ thống.</p></div>
-        <Link className="admin-back-link" to="/admin"><span aria-hidden="true">←</span> Trang quản trị</Link>
-      </div>
-      {error && <p className="login-error" role="alert">{error}</p>}
-      {users === null && !error ? <p>Đang tải danh sách người dùng...</p> : (
-        <div className="tool-grid admin-users-grid">
-          {users?.map((user) => <article key={user.id} className="tool-card admin-user-card">
-            <div className="admin-user-avatar" aria-hidden="true">{user.full_name?.slice(0, 1) || user.email.slice(0, 1)}</div>
-            <div className="admin-user-info"><h2>{user.full_name || "Chưa cập nhật"}</h2><p>{user.email}</p></div>
-            <span className={`admin-role-badge${user.role === "admin" ? " is-admin" : ""}`}>{user.role}</span>
-          </article>)}
-          {users?.length === 0 && <p>Chưa có người dùng nào.</p>}
-        </div>
-      )}
     </section>
   );
 }

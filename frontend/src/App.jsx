@@ -3,15 +3,16 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-r
 import { SESSION_EXPIRED_EVENT, api } from "./api.js";
 import { AuthContext, useAuth } from "./auth-context.js";
 import {
-  AdminDashboard,
-  AdminUsers,
   AuthPage,
   ContactPage,
   Dashboard,
   HomePage,
-  PricingPage,
 } from "./pages.jsx";
-import { ImageGenerator, VideoGenerator, WebsiteBuilder } from "./generators.jsx";
+import { AdminContacts, AdminDashboard, AdminPayments, AdminUsers } from "./admin.jsx";
+import { BillingPage, MockCheckoutPage, PaymentResultPage, PricingPage } from "./billing.jsx";
+import { ImageGenerator, VideoGenerator } from "./generators.jsx";
+import { SitesPage, WebsiteBuilder } from "./website-builder.jsx";
+import { LibraryPage } from "./library.jsx";
 
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -116,13 +117,14 @@ function Layout({ children }) {
           {user && <Link className={active("/image")} to="/image">Tạo ảnh</Link>}
           {user && <Link className={active("/video")} to="/video">Tạo video</Link>}
           {user && <Link className={active("/website")} to="/website">Tạo website</Link>}
+          {user && <Link className={active("/library")} to="/library">Thư viện</Link>}
           <Link className={active("/contact")} to="/contact">Liên hệ</Link>
           {user?.role === "admin" && <Link to="/admin">Quản trị</Link>}
           {user ? (
             <>
               <span className="nav-user">{user.full_name}</span>
               {typeof user.credits_balance === "number" && (
-                <span className="nav-credits" title="Số credit còn lại">◈ {user.credits_balance} credit</span>
+                <Link className="nav-credits" to="/billing" title="Số credit còn lại · Lịch sử giao dịch">◈ {user.credits_balance} credit</Link>
               )}
               <button className="nav-logout" type="button" onClick={handleLogout}>Đăng xuất</button>
             </>
@@ -172,8 +174,15 @@ function AppRoutes() {
         <Route path="/image" element={<RequireUser><ImageGenerator /></RequireUser>} />
         <Route path="/video" element={<RequireUser><VideoGenerator /></RequireUser>} />
         <Route path="/website" element={<RequireUser><WebsiteBuilder /></RequireUser>} />
+        <Route path="/library" element={<RequireUser><LibraryPage /></RequireUser>} />
+        <Route path="/sites" element={<RequireUser><SitesPage /></RequireUser>} />
         <Route path="/admin" element={<RequireUser admin><AdminDashboard /></RequireUser>} />
         <Route path="/admin/users" element={<RequireUser admin><AdminUsers /></RequireUser>} />
+        <Route path="/admin/payments" element={<RequireUser admin><AdminPayments /></RequireUser>} />
+        <Route path="/admin/contacts" element={<RequireUser admin><AdminContacts /></RequireUser>} />
+        <Route path="/billing" element={<RequireUser><BillingPage /></RequireUser>} />
+        <Route path="/payments/mock/:id" element={<RequireUser><MockCheckoutPage /></RequireUser>} />
+        <Route path="/payments/:id" element={<RequireUser><PaymentResultPage /></RequireUser>} />
         <Route path="*" element={<main className="dashboard"><h1>Không tìm thấy trang</h1><Link to="/">Về trang chủ</Link></main>} />
       </Routes>
     </Layout>

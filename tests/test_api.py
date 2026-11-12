@@ -21,6 +21,11 @@ class ApiBehaviorTests(unittest.TestCase):
             ("post", "/api/video/generate"),
             ("get", "/api/generations/5f202bb9-11e7-48f5-914b-1e287e09509e/assets/"
                     "e8532246-6902-4551-87e8-6b3f8074d345"),
+            ("get", "/api/generations"),
+            ("get", "/api/sites"),
+            ("post", "/api/website/render"),
+            ("post", "/api/website/export"),
+            ("get", "/api/website/sample"),
         ]:
             with self.subTest(path=path):
                 response = getattr(self.client, method)(
@@ -50,6 +55,11 @@ class ApiBehaviorTests(unittest.TestCase):
         ]
         self.assertEqual(statuses[:5], [401] * 5)
         self.assertEqual(statuses[5], 429)
+
+    def test_unknown_public_sites_are_404_not_the_spa(self) -> None:
+        for path in ["/s/nope/", "/s/nope/hero.png", "/s/nope/a/b", "/s/nope/..%2F..%2Fdatabase.txt"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_security_headers_are_set(self) -> None:
         response = self.client.get("/api/config")
