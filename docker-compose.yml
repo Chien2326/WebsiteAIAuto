@@ -1,0 +1,48 @@
+# Local production-like stack:  docker compose up --build
+# Set SESSION_SECRET (and payment/AI keys) in a .env file next to this one.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: webaiauto
+      POSTGRES_USER: webai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-webai-local-password}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U webai -d webaiauto"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://webai:${POSTGRES_PASSWORD:-webai-local-password}@db:5432/webaiauto
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      # Plain HTTP on localhost; set to true behind HTTPS.
+      SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
+      DEMO_AUTH_ENABLED: "false"
+      PAYMENT_MOCK_ENABLED: "false"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      POLLINATIONS_API_KEY: ${POLLINATIONS_API_KEY:-}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      MOMO_PARTNER_CODE: ${MOMO_PARTNER_CODE:-}
+      MOMO_ACCESS_KEY: ${MOMO_ACCESS_KEY:-}
+      MOMO_SECRET_KEY: ${MOMO_SECRET_KEY:-}
+      PAYOS_CLIENT_ID: ${PAYOS_CLIENT_ID:-}
+      PAYOS_API_KEY: ${PAYOS_API_KEY:-}
+      PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:-}
+    volumes:
+      - storage:/app/storage
+
+volumes:
+  db-data:
+  storage:
