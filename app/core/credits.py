@@ -17,8 +17,8 @@ def video_cost(duration_seconds: int) -> int:
     return VIDEO_CREDITS_PER_SECOND * duration_seconds
 
 
-def website_cost() -> int:
-    return WEBSITE_CREDITS
+def website_cost(with_hero_image: bool) -> int:
+    return WEBSITE_CREDITS + (IMAGE_CREDITS_PER_IMAGE if with_hero_image else 0)
 
 
 def public_credit_prices() -> dict[str, int]:
