@@ -1,14 +1,14 @@
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, status
 from pydantic import BaseModel, Field, field_validator
 
-from app.api.generation_common import run_generation_or_http_error
+from app.api.generation_common import start_generation_or_http_error
 from app.core.config import POLLINATIONS_VIDEO_MODEL
 from app.core.credits import video_cost
 from app.core.dependencies import AIApiKey, CurrentUser, DbPool
 from app.services.ai_video import generate_video
-from app.services.generations import GenerationAsset, GenerationOutput, asset_url
+from app.services.generations import GenerationAsset, GenerationOutput
 
 
 router = APIRouter(prefix="/api/video", tags=["video generation"])
@@ -29,7 +29,7 @@ class VideoGenerationPayload(BaseModel):
         return prompt
 
 
-@router.post("/generate")
+@router.post("/generate", status_code=status.HTTP_202_ACCEPTED)
 async def create_video(
     payload: VideoGenerationPayload,
     user: CurrentUser,
@@ -44,11 +44,9 @@ async def create_video(
             payload.duration,
             api_key,
         )
-        return GenerationOutput(
-            assets=(GenerationAsset("video.mp4", "video/mp4", video),),
-        )
+        return GenerationOutput(assets=(GenerationAsset("video.mp4", "video/mp4", video),))
 
-    saved = await run_generation_or_http_error(
+    return await start_generation_or_http_error(
         pool,
         user,
         "video",
@@ -63,11 +61,3 @@ async def create_video(
         video_cost(payload.duration),
         produce,
     )
-
-    return {
-        "model": POLLINATIONS_VIDEO_MODEL,
-        "generation_id": saved.id,
-        "asset_url": asset_url(saved.id, saved.asset_ids[0]),
-        "cost_credits": saved.cost_credits,
-        "credits_balance": saved.credits_balance,
-    }
