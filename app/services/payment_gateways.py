@@ -67,14 +67,14 @@ def return_url(gateway: str) -> str:
 
 def enabled_methods() -> list[dict[str, str]]:
     methods = []
+    if config.PAYMENT_MOCK_ENABLED:
+        methods.append({"id": "mock", "name": "Thanh to?n th?", "detail": "Ch? d?ng trong m?i tr??ng ph?t tri?n"})
     if config.VNPAY_TMN_CODE and config.VNPAY_HASH_SECRET:
         methods.append({"id": "vnpay", "name": "VNPay", "detail": "Thẻ ATM, QR ngân hàng, thẻ quốc tế"})
     if config.MOMO_PARTNER_CODE and config.MOMO_ACCESS_KEY and config.MOMO_SECRET_KEY:
         methods.append({"id": "momo", "name": "Ví MoMo", "detail": "Thanh toán bằng ứng dụng MoMo"})
     if config.PAYOS_CLIENT_ID and config.PAYOS_API_KEY and config.PAYOS_CHECKSUM_KEY:
         methods.append({"id": "payos", "name": "Chuyển khoản QR", "detail": "Quét VietQR qua payOS"})
-    if config.PAYMENT_MOCK_ENABLED:
-        methods.append({"id": "mock", "name": "Thanh toán thử", "detail": "Chỉ dùng khi phát triển, không trừ tiền"})
     return methods
 
 
@@ -104,7 +104,7 @@ def vnpay_payment_url(checkout: Checkout, now: datetime | None = None) -> str:
         "vnp_CurrCode": "VND",
         "vnp_TxnRef": checkout.reference,
         # Unaccented, no special characters (VNPay requirement).
-        "vnp_OrderInfo": f"Mua goi credit WebAiAuto {checkout.payment.order_code}",
+        "vnp_OrderInfo": f"Mua goi credit C9Studio {checkout.payment.order_code}",
         "vnp_OrderType": "other",
         "vnp_Locale": "vn",
         "vnp_ReturnUrl": return_url("vnpay"),
@@ -170,7 +170,7 @@ async def momo_create(checkout: Checkout) -> tuple[str, dict[str, object]]:
         "requestId": str(uuid4()),
         "amount": checkout.payment.amount,
         "orderId": checkout.reference,
-        "orderInfo": f"WebAiAuto - {checkout.package_name}",
+        "orderInfo": f"C9Studio - {checkout.package_name}",
         "redirectUrl": return_url("momo"),
         "ipnUrl": f"{config.PUBLIC_BASE_URL}/api/payments/ipn/momo",
         "extraData": "",

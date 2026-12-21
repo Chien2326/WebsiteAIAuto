@@ -11,13 +11,19 @@ from psycopg_pool import PoolTimeout
 from pydantic import BaseModel
 
 from app.core import config
-from app.core.billing import PACKAGES, PACKAGES_BY_ID
-from app.core.dependencies import CurrentUser, DbPool
+from app.core.billing import CreditPackage
+from app.core.dependencies import CurrentUser, DbPool, VerifiedUser
 from app.core.rate_limit import RateLimiter, client_ip, enforce
 from app.database.connection import get_connection_pool
 from app.services import payment_gateways as gateways
 from app.services import payments
+from app.services import admin as admin_service
+from app.services import email_templates
+from app.services.mailer import send_in_background
 from app.services.payments import GatewayResult, PaymentOutcome
+
+VN_TZ = gateways.VN_TZ
+GATEWAY_LABELS = {"vnpay": "VNPay", "momo": "MoMo", "payos": "payOS", "mock": "Thanh toán thử"}
 
 
 router = APIRouter(tags=["payments"])
@@ -29,7 +35,7 @@ DATABASE_UNAVAILABLE = "Không thể truy cập dữ liệu thanh toán lúc nà
 
 
 class CheckoutPayload(BaseModel):
-    package_id: Literal["starter", "plus", "pro", "studio"]
+    package_id: str
     method: Literal["vnpay", "momo", "payos", "mock"]
 
 
@@ -49,16 +55,36 @@ async def _record(pool, result: GatewayResult) -> PaymentOutcome:
     outcome = await anyio.to_thread.run_sync(payments.record_payment_result, pool, result)
     log = logger.warning if outcome in (PaymentOutcome.AMOUNT_MISMATCH, PaymentOutcome.NOT_FOUND) else logger.info
     log("Payment event %s/%s: %s", result.gateway, result.event_id, outcome.value)
+    if outcome is PaymentOutcome.CREDITED:
+        await _send_receipt(pool, result)
     return outcome
+
+
+async def _send_receipt(pool, result: GatewayResult) -> None:
+    try:
+        details = await anyio.to_thread.run_sync(
+            payments.receipt_details, pool, result.gateway, result.reference
+        )
+    except (PsycopgError, PoolTimeout):
+        logger.exception("Could not load receipt details")
+        return
+    if details is None:
+        return
+    paid_at = details["paid_at"].astimezone(VN_TZ).strftime("%H:%M %d/%m/%Y")
+    send_in_background(email_templates.payment_receipt(
+        details["email"], details["name"], details["package_name"], details["credits"],
+        details["amount"], GATEWAY_LABELS.get(details["gateway"], details["gateway"]),
+        details["payment_id"], paid_at,
+    ))
 
 
 # --- Catalogue and checkout --------------------------------------------------------
 
 
 @router.get("/api/billing/packages")
-async def packages() -> dict[str, object]:
+async def packages(pool: DbPool) -> dict[str, object]:
     return {
-        "packages": [package.public() for package in PACKAGES],
+        "packages": [package for package in await _db(admin_service.list_billing_packages, pool) if package["is_active"]],
         "methods": gateways.enabled_methods(),
     }
 
@@ -67,19 +93,27 @@ async def packages() -> dict[str, object]:
 async def create_checkout(
     payload: CheckoutPayload,
     request: Request,
-    user: CurrentUser,
+    user: VerifiedUser,
     pool: DbPool,
 ) -> dict[str, str]:
     if payload.method not in {method["id"] for method in gateways.enabled_methods()}:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Phương thức thanh toán này chưa được bật.")
     enforce(checkout_limiter, f"user:{user.id}", "Bạn đã tạo quá nhiều lượt thanh toán. Vui lòng thử lại sau.")
-    package = PACKAGES_BY_ID[payload.package_id]
+    package_data = await _db(admin_service.get_billing_package, pool, payload.package_id)
+    if package_data is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Gói credit không tồn tại hoặc đã ngừng bán.")
+    package = CreditPackage(package_data["id"], package_data["name"], package_data["credits"],
+                            package_data["price_vnd"], package_data["bonus_percent"], package_data["featured"])
     payment = await _db(payments.create_payment, pool, user.id, package, payload.method)
     checkout = gateways.Checkout(payment=payment, package_name=package.name, client_ip=client_ip(request))
     try:
         payment_url, data = await gateways.create_checkout(payload.method, checkout)
     except gateways.PaymentGatewayError as error:
-        logger.warning("Checkout creation failed for %s: %s", payload.method, error.detail)
+        logger.warning(
+            "Checkout creation failed for %s: %s",
+            payload.method,
+            type(error).__name__,
+        )
         await _db(payments.mark_creation_failed, pool, payment.id, error.detail)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, error.detail) from error
     if data:
@@ -109,7 +143,7 @@ async def _reconcile_payos(pool, payment: dict[str, object]) -> None:
     try:
         result = gateways.payos_status_result(await gateways.payos_status(int(payment["order_code"])))
     except gateways.PaymentGatewayError as error:
-        logger.warning("payOS status check failed: %s", error.detail)
+        logger.warning("payOS status check failed: %s", type(error).__name__)
         return
     if result is not None:
         await _record(pool, result)
@@ -142,8 +176,7 @@ async def complete_mock_payment(
     if payment is None or payment["gateway"] != "mock":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy giao dịch này.")
     reference = payments.payment_reference(str(payment_id))
-    await _db(
-        payments.record_payment_result,
+    await _record(
         pool,
         GatewayResult(
             gateway="mock",
@@ -238,9 +271,23 @@ async def payos_webhook(request: Request) -> JSONResponse:
     try:
         body = await request.json()
     except ValueError:
+        logger.warning("Rejected payOS webhook: request body is not valid JSON")
         return JSONResponse({"success": False}, status_code=status.HTTP_400_BAD_REQUEST)
-    if not isinstance(body, dict) or not gateways.payos_verify_webhook(body):
+    if not isinstance(body, dict):
+        logger.warning("Rejected payOS webhook: JSON body is not an object")
         return JSONResponse({"success": False}, status_code=status.HTTP_400_BAD_REQUEST)
+    if not gateways.payos_verify_webhook(body):
+        data = body.get("data")
+        data_keys = sorted(data) if isinstance(data, dict) else []
+        logger.warning(
+            "Rejected payOS webhook: signature mismatch or PAYOS_CHECKSUM_KEY is missing "
+            "(top-level fields=%s, data fields=%s, signature_present=%s, checksum_configured=%s)",
+            sorted(body), data_keys, bool(body.get("signature")), bool(config.PAYOS_CHECKSUM_KEY),
+        )
+        return JSONResponse(
+            {"success": False, "message": "Invalid webhook signature or checksum key."},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
     try:
         # Unknown orders (including payOS's test webhook) are acknowledged.
         await _record(get_connection_pool(request), gateways.payos_webhook_result(body))

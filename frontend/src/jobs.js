@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api.js";
+import { api, friendlyErrorMessage } from "./api.js";
 import { useAuth } from "./auth-context.js";
 
 const PENDING_STATUSES = new Set(["queued", "processing"]);
@@ -29,10 +29,15 @@ export function formatDuration(seconds) {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
 }
 
-export function jobStatusLabel(job, elapsedSeconds) {
+export function jobStatusLabel(job, elapsedSeconds, kind) {
   if (!job) return "";
   if (job.status === "queued") return `Đang xếp hàng · ${formatDuration(elapsedSeconds)}`;
-  if (job.status === "processing") return `AI đang tạo · ${formatDuration(elapsedSeconds)}`;
+  if (job.status === "processing") {
+    const process = kind === "video"
+      ? "AI đang tạo video"
+      : "AI đang tạo";
+    return `${process} · ${formatDuration(elapsedSeconds)}`;
+  }
   return "";
 }
 
@@ -47,7 +52,10 @@ export function useGenerationJob(kind, { pollMs = 2000, onFinish, onResume } = {
   const [job, setJob] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [requestError, setRequestError] = useState("");
+  const [cancelling, setCancelling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const lastRequest = useRef(null);
+  const startLock = useRef(false);
   const callbacks = useRef({ onFinish, onResume, setCredits });
   callbacks.current = { onFinish, onResume, setCredits };
 
@@ -107,9 +115,18 @@ export function useGenerationJob(kind, { pollMs = 2000, onFinish, onResume } = {
     };
 
     timer = window.setTimeout(poll, pollMs);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== "visible" || !active) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(poll, 0);
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    window.addEventListener("focus", refreshWhenVisible);
     return () => {
       active = false;
       window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", refreshWhenVisible);
     };
   }, [jobId, jobStatus, pending, pollMs, storageKey]);
 
@@ -121,10 +138,16 @@ export function useGenerationJob(kind, { pollMs = 2000, onFinish, onResume } = {
   }, [pending]);
 
   async function start(path, body) {
+    if (startLock.current) return null;
+    startLock.current = true;
     setSubmitting(true);
     setRequestError("");
     try {
-      const generation = await api(path, { method: "POST", body: JSON.stringify(body) });
+      const requestBody = typeof FormData !== "undefined" && body instanceof FormData
+        ? body
+        : JSON.stringify(body);
+      const generation = await api(path, { method: "POST", body: requestBody });
+      lastRequest.current = { path, body };
       callbacks.current.setCredits(generation.credits_balance);
       setJob(generation);
       if (isPending(generation)) storeJobId(storageKey, generation.id);
@@ -134,14 +157,39 @@ export function useGenerationJob(kind, { pollMs = 2000, onFinish, onResume } = {
       setRequestError(error.message);
       return null;
     } finally {
+      startLock.current = false;
       setSubmitting(false);
+    }
+  }
+
+  async function retry() {
+    if (!lastRequest.current) return null;
+    return start(lastRequest.current.path, lastRequest.current.body);
+  }
+
+  async function cancel() {
+    if (!job?.id || cancelling) return false;
+    setCancelling(true);
+    setRequestError("");
+    try {
+      await api(`/api/generations/${job.id}/cancel`, { method: "POST" });
+      storeJobId(storageKey, null);
+      setJob(null);
+      const me = await api("/api/auth/me");
+      callbacks.current.setCredits(me.credits_balance);
+      return true;
+    } catch (error) {
+      setRequestError(error.message);
+      return false;
+    } finally {
+      setCancelling(false);
     }
   }
 
   const startedAt = job?.created_at ? Date.parse(job.created_at) : now;
   const elapsedSeconds = Math.max(0, (now - startedAt) / 1000);
   const failedMessage = job?.status === "failed"
-    ? `${job.error_message || "Không thể tạo nội dung."} Credit đã được hoàn lại.`
+    ? friendlyErrorMessage(job.error_code)
     : "";
 
   return {
@@ -150,7 +198,10 @@ export function useGenerationJob(kind, { pollMs = 2000, onFinish, onResume } = {
     pending,
     error: requestError || failedMessage,
     elapsedSeconds,
-    statusLabel: jobStatusLabel(job, elapsedSeconds),
+    statusLabel: jobStatusLabel(job, elapsedSeconds, kind),
     start,
+    retry,
+    cancel,
+    cancelling,
   };
 }

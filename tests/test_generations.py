@@ -9,13 +9,17 @@ from unittest.mock import patch
 from psycopg import OperationalError
 from psycopg_pool import ConnectionPool
 
+from app.core.errors import ErrorCode, public_error
 from app.services.ai_errors import AIProviderError
 from app.services.generations import (
     GenerationAsset,
     GenerationLimitError,
     GenerationOutput,
     InsufficientCreditsError,
+    cancel_generation_task,
     get_generation_asset,
+    list_generations,
+    public_generation_error,
     shutdown_jobs,
     start_generation,
     wait_for_jobs,
@@ -100,13 +104,14 @@ class FakeConnection:
                 cost=cost,
             )
         elif sql.startswith("UPDATE ai_generations SET status = 'failed'"):
-            message, generation_id = params
+            message, error_code, _, generation_id = params
             self._transition(
                 generation_id,
                 {"queued", "processing"},
                 lambda g: (g["cost"],),
                 status="failed",
                 error=message,
+                error_code=error_code,
             )
         elif sql.startswith("SELECT asset.storage_url"):
             self._result = [db.fetch_result] if db.fetch_result else []
@@ -230,7 +235,8 @@ class GenerationJobTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(self.db.balance, 10)
         self.assertEqual(generation["status"], "failed")
-        self.assertEqual(generation["error"], "Provider timed out.")
+        self.assertEqual(generation["error"], public_error(ErrorCode.PROVIDER_UNAVAILABLE))
+        self.assertEqual(generation["error_code"], ErrorCode.PROVIDER_UNAVAILABLE.value)
         self.assertEqual(
             self.db.ledger,
             [("spend_video", -10, started.id), ("generation_refund", 10, started.id)],
@@ -287,6 +293,21 @@ class GenerationJobTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(generation["status"], "failed")
         self.assertEqual(self.db.balance, 10)
 
+    async def test_cancel_fails_and_refunds_running_job(self) -> None:
+        async def produce() -> GenerationOutput:
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+        started = await start_generation(self.pool, USER_ID, "image", "p", {}, 10, produce)
+        await asyncio.sleep(0.05)
+
+        self.assertTrue(await cancel_generation_task(started.id))
+
+        generation = self.db.generations[started.id]
+        self.assertEqual(generation["status"], "failed")
+        self.assertEqual(generation["error_code"], ErrorCode.GENERATION_INTERRUPTED.value)
+        self.assertEqual(self.db.balance, 10)
+
     async def test_rejects_unsafe_asset_filenames_and_refunds(self) -> None:
         with self.assertLogs("app.services.generations", level="ERROR"):
             _, generation = await self.generate(
@@ -324,6 +345,28 @@ class GenerationJobTests(unittest.IsolatedAsyncioTestCase):
         self.db.fetch_result = ("../../etc/passwd", "text/plain")
         with self.assertLogs("app.services.generations", level="ERROR"):
             self.assertIsNone(get_generation_asset(self.pool, USER_ID, "a", "b"))
+
+    def test_legacy_generation_errors_are_never_returned_verbatim(self) -> None:
+        self.assertEqual(
+            public_generation_error(None, "VendorX leaked secret: timeout"),
+            "Dịch vụ đang tạm gián đoạn. Vui lòng thử lại sau.",
+        )
+        self.assertEqual(
+            public_generation_error(None, "traceback /srv/private/provider foo"),
+            "Đã xảy ra lỗi không xác định. Vui lòng thử lại sau.",
+        )
+        self.assertEqual(
+            public_generation_error("INVALID_INPUT", "raw details"),
+            "Không tạo được nội dung phù hợp. Hãy chỉnh mô tả rồi thử lại.",
+        )
+
+    def test_library_status_and_search_are_server_side_filters(self) -> None:
+        list_generations(self.pool, USER_ID, None, 24, None, "processing", "quiet lake")
+        query, params = self.db.calls[0]
+        self.assertIn("status IN ('queued', 'processing')", query)
+        self.assertIn("prompt ILIKE %s", query)
+        self.assertIn(USER_ID, params)
+        self.assertIn("%quiet lake%", params)
 
 
 if __name__ == "__main__":

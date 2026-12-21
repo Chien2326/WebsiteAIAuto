@@ -47,7 +47,7 @@ class VNPayTests(GatewayTestCase):
         params = {
             "vnp_Amount": "10000000",
             "vnp_BankCode": "NCB",
-            "vnp_OrderInfo": "Mua goi credit WebAiAuto 1",
+            "vnp_OrderInfo": "Mua goi credit C9Studio 1",
             "vnp_PayDate": "20261113101500",
             "vnp_ResponseCode": "00",
             "vnp_TmnCode": "TESTCODE",
@@ -104,7 +104,7 @@ class MoMoTests(GatewayTestCase):
             "orderId": PAYMENT_ID.replace("-", ""),
             "requestId": "req-1",
             "amount": 100000,
-            "orderInfo": "WebAiAuto - Phổ biến",
+            "orderInfo": "C9Studio - Phổ biến",
             "orderType": "momo_wallet",
             "transId": 4088878653,
             "resultCode": 0,
@@ -181,6 +181,18 @@ class PayOSTests(GatewayTestCase):
 
 
 class MethodTests(GatewayTestCase):
+    def test_mock_requires_explicit_development_opt_in(self) -> None:
+        self.assertFalse(config.payment_mock_enabled("development", None))
+        self.assertFalse(config.payment_mock_enabled("production", "true"))
+        self.assertFalse(config.payment_mock_enabled("staging", "true"))
+        self.assertTrue(config.payment_mock_enabled("development", "true"))
+
+    def test_mock_checkout_is_off_by_default_and_available_when_enabled(self) -> None:
+        with patch.object(config, "PAYMENT_MOCK_ENABLED", False):
+            self.assertNotIn("mock", [method["id"] for method in gw.enabled_methods()])
+        with patch.object(config, "PAYMENT_MOCK_ENABLED", True):
+            self.assertIn("mock", [method["id"] for method in gw.enabled_methods()])
+
     def test_only_configured_methods_are_offered(self) -> None:
         with patch.object(config, "PAYMENT_MOCK_ENABLED", False):
             self.assertEqual([m["id"] for m in gw.enabled_methods()], ["vnpay", "momo", "payos"])

@@ -20,8 +20,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 SectionKey = Literal["about", "services", "process", "faq", "contact"]
 SECTION_KEYS: tuple[str, ...] = ("about", "services", "process", "faq", "contact")
-PaletteKey = Literal["sage", "blue", "rose", "amber"]
-StyleKey = Literal["coffee", "portfolio", "agency", "restaurant"]
+PaletteKey = Literal["sage", "blue", "rose", "amber", "terracotta", "night"]
+StyleKey = Literal["general", "culture", "coffee", "portfolio", "agency", "restaurant"]
 LanguageKey = Literal["Tiếng Việt", "English"]
 PHONE_PATTERN = re.compile(r"^[0-9+().\-\s]*$")
 EMAIL_PATTERN = re.compile(r"^[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+$")
@@ -133,7 +133,7 @@ class GeneratedSiteCopy(SiteContent):
 
 class Theme(_Strict):
     palette: PaletteKey = "sage"
-    style: StyleKey = "coffee"
+    style: StyleKey = "general"
     language: LanguageKey = "Tiếng Việt"
 
 
@@ -186,9 +186,16 @@ PALETTES: dict[str, dict[str, str]] = {
              "accent": "#8e565e", "on_accent": "#fff9f4", "art1": "#d6aaa0", "art2": "#b27b7e"},
     "amber": {"bg": "#f9f3e7", "surface": "#f0e3cb", "text": "#45321f", "muted": "#7f6a53",
               "accent": "#986431", "on_accent": "#fffaf1", "art1": "#d9b473", "art2": "#a87949"},
+    "terracotta": {"bg": "#fff5ed", "surface": "#f3dfd1", "text": "#38251d", "muted": "#765e51",
+                    "accent": "#a54f34", "on_accent": "#fff9f4", "art1": "#e8b28e", "art2": "#b96747"},
+    "night": {"bg": "#15191f", "surface": "#222831", "text": "#f3eee3", "muted": "#b3b0aa",
+              "accent": "#d69a53", "on_accent": "#1d1c1a", "art1": "#534438", "art2": "#252c35"},
 }
 _SANS = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif'
 STYLES: dict[str, dict[str, str]] = {
+    "general": {"heading": _SANS, "radius": "12px", "weight": "650", "tracking": "-0.5px"},
+    "culture": {"heading": 'Georgia, "Times New Roman", serif', "radius": "12px",
+                "weight": "600", "tracking": "-0.3px"},
     "coffee": {"heading": 'Georgia, "Times New Roman", serif', "radius": "18px",
                "weight": "600", "tracking": "-0.5px"},
     "restaurant": {"heading": '"Palatino Linotype", Palatino, Georgia, serif', "radius": "12px",
@@ -238,6 +245,16 @@ background:linear-gradient(160deg,var(--art1),var(--art2))}}
 .hero-art .orb{{position:absolute;width:46%;aspect-ratio:1;border-radius:50%;background:var(--surface);
 opacity:.75;top:14%;right:12%}}
 .hero-art .hill{{position:absolute;inset:auto -10% -30% -10%;height:62%;border-radius:50% 50% 0 0;background:var(--accent);opacity:.85}}
+.theme-culture .hero{{padding-top:64px}}
+.theme-culture .hero-grid{{grid-template-columns:1fr;gap:34px}}
+.theme-culture .hero h1{{max-width:16ch;font-size:clamp(40px,7vw,82px)}}
+.theme-culture .hero-art{{aspect-ratio:2.15/1;border-radius:4px}}
+.theme-culture .hero-art .orb{{width:26%;right:10%;top:12%}}
+.theme-culture .hero-art .hill{{height:42%}}
+.theme-portfolio .hero-grid{{grid-template-columns:.9fr 1.1fr}}
+.theme-portfolio .hero-art{{aspect-ratio:1/1;border-radius:4px}}
+.theme-agency .hero-art{{border-radius:24px 4px 24px 4px}}
+.theme-night .card{{background:var(--surface)}}
 section.block{{padding:76px 0}}
 section.alt{{background:var(--surface)}}
 .block h2{{font-size:clamp(28px,3.6vw,40px);margin-bottom:18px}}
@@ -374,7 +391,7 @@ def render_site(spec: SiteSpec, theme: Theme, hero_image_src: str | None = None)
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(title)}</title>"
         f'<meta name="description" content="{escape(spec.hero.subtitle)}">'
-        f"<style>{_css(theme)}</style></head><body>"
+        f"<style>{_css(theme)}</style></head><body class=\"theme-{theme.style}\">"
         f'<header class="nav"><div class="wrap nav-inner"><a class="brand" href="#top">{escape(spec.brand)}</a>'
         f"<nav>{nav_links}</nav>{nav_cta}</div></header>"
         f'<main id="top"><section class="hero"><div class="wrap hero-grid"><div>'
@@ -417,6 +434,8 @@ def zip_bundle(files: dict[str, bytes]) -> bytes:
 
 _SAMPLES = {
     "Tiếng Việt": {
+        'general': ('WEBSITE CỦA BẠN', 'Câu chuyện - Con người - Trải nghiệm', 'Câu chuyện của bạn, bắt đầu từ đây.', 'Mô tả nội dung website bạn muốn tạo.', 'Khám phá thêm'),
+        'culture': ('VĂN HÓA XỨ NGHỆ', 'Di sản - Bản sắc - Con người', 'Khám phá nét đẹp văn hóa Nghệ An.', 'Những câu chuyện, phong tục và giá trị văn hóa được lưu truyền qua nhiều thế hệ.', 'Khám phá di sản'),
         "coffee": ("MỘC STUDIO", "Cà phê · Từ vườn đến tách", "Một chút bình yên,\ntrong từng ngụm cà phê.",
                    "Hạt cà phê tuyển chọn, rang thủ công mỗi ngày.", "Khám phá thực đơn"),
         "portfolio": ("LINH NGUYỄN", "Thiết kế · Nghệ thuật · Kể chuyện", "Tạo nên những điều\nđáng để nhớ.",
@@ -427,6 +446,8 @@ _SAMPLES = {
                        "Món ăn nấu từ nguyên liệu địa phương, ấm áp như ở nhà.", "Xem thực đơn"),
     },
     "English": {
+        'general': ('YOUR WEBSITE', 'Stories - People - Experiences', 'Your story starts here.', 'Describe the website you want to create.', 'Explore'),
+        'culture': ('NGHE AN CULTURE', 'Heritage - Identity - People', 'Discover the culture of Nghe An.', 'Stories, traditions and local heritage passed down through generations.', 'Explore the heritage'),
         "coffee": ("MOC STUDIO", "Coffee · From farm to cup", "A little moment of calm,\nin every cup.",
                    "Carefully sourced beans, roasted by hand every day.", "See the menu"),
         "portfolio": ("LINH NGUYEN", "Design · Art · Storytelling", "Making things\nworth remembering.",

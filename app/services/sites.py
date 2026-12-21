@@ -6,6 +6,7 @@ website at it. A published website always serves its current version.
 """
 
 import logging
+import json
 import re
 import shutil
 from datetime import datetime
@@ -19,6 +20,7 @@ from psycopg_pool import ConnectionPool
 
 from app.services import generations
 from app.services.site_builder import SiteSpec, Theme, build_bundle
+from app.services.site_builder import render_site
 
 
 logger = logging.getLogger(__name__)
@@ -235,6 +237,14 @@ def add_version(
 
 def set_published(pool: ConnectionPool, user_id: str, website_id: str, published: bool) -> None:
     with pool.connection() as connection:
+        existing = connection.execute(
+            "SELECT status FROM websites WHERE id = %s::uuid AND user_id = %s::uuid AND deleted_at IS NULL",
+            (website_id, user_id),
+        ).fetchone()
+        if existing is None:
+            raise SiteError(404, "Không tìm thấy website này.")
+        if existing[0] == "suspended":
+            raise SiteError(403, "Website đã bị quản trị viên gỡ xuất bản. Hãy liên hệ hỗ trợ nếu cần xem xét lại.")
         row = connection.execute(
             """
             UPDATE websites
@@ -248,6 +258,52 @@ def set_published(pool: ConnectionPool, user_id: str, website_id: str, published
         ).fetchone()
     if row is None:
         raise SiteError(404, "Không tìm thấy website này.")
+
+
+def admin_unpublish(pool: ConnectionPool, website_id: str, admin_id: str, reason: str) -> dict[str, object]:
+    reason = reason.strip()
+    if not reason:
+        raise SiteError(400, "Vui lòng nhập lý do gỡ xuất bản.")
+    with pool.connection() as connection:
+        with connection.transaction():
+            row = connection.execute(
+                """UPDATE websites
+                   SET status='suspended', admin_unpublished_at=CURRENT_TIMESTAMP,
+                       admin_unpublished_by=%s::uuid, admin_unpublish_reason=%s,
+                       updated_at=CURRENT_TIMESTAMP
+                   WHERE id=%s::uuid AND deleted_at IS NULL AND status='published'
+                   RETURNING id::text, name, slug, admin_unpublished_at""",
+                (admin_id, reason, website_id),
+            ).fetchone()
+            if row is None:
+                raise SiteError(409, "Website không còn ở trạng thái đã xuất bản.")
+            connection.execute(
+                """INSERT INTO admin_activity_logs(actor_user_id, action, entity, details)
+                   VALUES (%s::uuid, 'unpublish', 'website', %s::jsonb)""",
+                (admin_id, Jsonb({"website_id": row[0], "name": row[1], "slug": row[2], "reason": reason})),
+            )
+    return {"id": row[0], "name": row[1], "slug": row[2], "unpublished_at": _isoformat(row[3]), "reason": reason}
+
+
+def generation_preview_for_admin(pool: ConnectionPool, generation_id: str) -> str | None:
+    with pool.connection() as connection:
+        row = connection.execute(
+            """SELECT asset.id::text
+               FROM ai_generations generation
+               JOIN generation_assets asset ON asset.generation_id=generation.id
+               WHERE generation.id=%s::uuid AND generation.type='website'
+                 AND generation.status='completed' AND asset.asset_type='output'
+                 AND asset.content_type='application/json'
+               ORDER BY asset.position LIMIT 1""",
+            (generation_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    stored = generations.get_generation_asset_for_admin(pool, generation_id, row[0])
+    if stored is None:
+        return None
+    payload = json.loads(stored[0].read_text(encoding="utf-8"))
+    return render_site(SiteSpec.model_validate(payload["spec"]), Theme.model_validate(payload["theme"]))
 
 
 def delete_site(pool: ConnectionPool, user_id: str, website_id: str) -> None:

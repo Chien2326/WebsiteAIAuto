@@ -4,6 +4,7 @@ import { api, downloadFile } from "./api.js";
 import { useAuth } from "./auth-context.js";
 import { JobProgress, PromptChips, usePrefill, useToast } from "./generators.jsx";
 import { useGenerationJob } from "./jobs.js";
+import { ModelPicker, useModelSelection } from "./model-picker.jsx";
 
 const SECTION_KEYS = ["about", "services", "process", "faq", "contact"];
 const SECTION_LABELS = {
@@ -14,8 +15,36 @@ const SECTION_LABELS = {
   contact: "Liên hệ",
 };
 const ITEM_LIMITS = { services: 6, process: 6, faq: 8 };
-const TYPES = [["coffee", "☕", "Cửa hàng"], ["portfolio", "✳", "Portfolio"], ["agency", "◈", "Doanh nghiệp"], ["restaurant", "♨", "Nhà hàng"]];
-const PALETTES = [["sage", "Bảng màu xanh lá"], ["blue", "Bảng màu xanh dương"], ["rose", "Bảng màu hồng"], ["amber", "Bảng màu vàng"]];
+const TYPES = [["general", "spark", "Theo mô tả"], ["culture", "globe", "Văn hóa / du lịch"], ["coffee", "cup", "Cửa hàng"], ["portfolio", "window", "Portfolio"], ["agency", "building", "Doanh nghiệp"], ["restaurant", "fork", "Nhà hàng"]];
+const PALETTES = [["auto", "Tự chọn"], ["sage", "Xanh lá"], ["blue", "Xanh dương"], ["rose", "Hồng"], ["amber", "Vàng"], ["terracotta", "Đất nung"], ["night", "Tối"]];
+function WebsiteIcon({ name, size = 18 }) {
+  const paths = {
+    spark: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z"/></>,
+    globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9S14.4 18.5 12 21c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3Z"/></>,
+    cup: <><path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2M7 3v2m5-2v2m-6 16h11"/></>,
+    window: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></>,
+    building: <><path d="M4 21V4l8-2 8 2v17M2 21h20M8 7h1m6 0h1M8 11h1m6 0h1M10 21v-5h4v5"/></>,
+    fork: <><path d="M7 3v7m4-7v7M5 7h8m-4 3v11m8-18v7a3 3 0 0 0 3 3h1M20 3v18"/></>,
+    desktop: <><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></>,
+    mobile: <><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></>,
+    lock: <><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></>,
+    sites: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01"/></>,
+  };
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.spark}</svg>;
+}
+
+function paletteForPrompt(prompt, type) {
+  const text = `${type} ${prompt}`.toLocaleLowerCase("vi");
+  if (type === "culture" || /văn hóa|di sản|dân tộc|heritage|tradition/.test(text)) return "terracotta";
+  if (/đêm|night|dark|luxury|cao cấp|cinema/.test(text)) return "night";
+  if (type === "coffee" || /cà phê|coffee|thiên nhiên|organic|xanh lá/.test(text)) return "sage";
+  if (type === "restaurant" || /ẩm thực|nhà hàng|món ăn|food/.test(text)) return "amber";
+  if (type === "portfolio" || /thời trang|nghệ thuật|fashion|art/.test(text)) return "rose";
+  if (type === "agency" || /công nghệ|digital|software|technology/.test(text)) return "blue";
+  const paletteChoices = ["blue", "terracotta", "night", "rose"];
+  const hash = Array.from(text).reduce((sum, char) => sum + char.codePointAt(0), 0);
+  return paletteChoices[hash % paletteChoices.length];
+}
 const TEMPLATES = [
   ["coffee", "sage", "Thương hiệu thủ công", "Cửa hàng · Ấm áp, tự nhiên"],
   ["portfolio", "blue", "Portfolio sáng tạo", "Cá nhân · Tối giản, hiện đại"],
@@ -199,7 +228,7 @@ function SiteEditor({ spec, onChange }) {
           ? <img src={`/api/generations/${heroImage.generation_id}/assets/${heroImage.asset_id}`} alt="Ảnh hero" />
           : <span className="site-hint">Chưa có ảnh: dùng hình trang trí theo bảng màu.</span>}
         <div className="site-row-actions">
-          <button type="button" className="site-add-button" onClick={() => setPicking((value) => !value)}>🖼 Chọn từ Thư viện</button>
+          <button type="button" className="site-add-button" onClick={() => setPicking((value) => !value)}><WebsiteIcon name="window" /> Chọn từ Thư viện</button>
           {heroImage && <button type="button" className="site-add-button" onClick={() => onChange({ ...spec, hero_image: null })}>Bỏ ảnh</button>}
         </div>
       </div>
@@ -315,16 +344,19 @@ function PublishPanel({ spec, theme, site, setSite, generationId, dirty, markSav
   </div>;
 }
 
+function publicSiteUrl(path) { return path ? `${window.location.host}${path}` : "Website đã xuất bản"; }
+
 export function WebsiteBuilder() {
-  const { config } = useAuth();
+  const { config, user } = useAuth();
   const [toast, setToast] = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState("generate");
   const [prompt, setPrompt] = useState("");
-  const [type, setType] = useState("coffee");
-  const [palette, setPalette] = useState("sage");
+  const [type, setType] = useState("general");
+  const [palette, setPalette] = useState("auto");
   const [language, setLanguage] = useState("Tiếng Việt");
   const [withImage, setWithImage] = useState(true);
+  const { model, setModel } = useModelSelection("website");
   const [device, setDevice] = useState("desktop");
   const [spec, setSpec] = useState(null);
   const [isSample, setIsSample] = useState(true);
@@ -334,7 +366,7 @@ export function WebsiteBuilder() {
   const [html, setHtml] = useState("");
   const [previewError, setPreviewError] = useState("");
   const [loadError, setLoadError] = useState("");
-  const theme = { palette, style: type, language };
+  const theme = { palette: palette === "auto" ? paletteForPrompt(prompt, type) : palette, style: type, language };
   const snapshot = spec ? JSON.stringify({ spec, theme }) : "";
   const dirty = Boolean(site) && snapshot !== savedSnapshot;
   const pendingSnapshot = useRef(false);
@@ -355,6 +387,7 @@ export function WebsiteBuilder() {
     const settings = generation.settings || {};
     applyTheme({ style: settings.website_type, palette: settings.palette, language: settings.language });
     if (settings.with_hero_image !== undefined) setWithImage(settings.with_hero_image);
+    if (settings.model) setModel(settings.model);
     const json = generation.assets?.find((asset) => asset.content_type === "application/json");
     if (generation.status !== "completed" || !json) return false;
     try {
@@ -364,7 +397,7 @@ export function WebsiteBuilder() {
         nextSpec = data.spec;
         applyTheme(data.theme);
       } else {
-        nextSpec = legacyToSpec(data, await loadSample(settings.website_type || "coffee", settings.language || "Tiếng Việt"));
+        nextSpec = legacyToSpec(data, await loadSample(settings.website_type || "general", settings.language || "Tiếng Việt"));
       }
       const image = generation.assets.find((asset) => asset.content_type?.startsWith("image/"));
       if (image) nextSpec = { ...nextSpec, hero_image: { generation_id: generation.id, asset_id: image.id } };
@@ -381,7 +414,7 @@ export function WebsiteBuilder() {
     }
   }
 
-  const { busy, error: jobError, statusLabel, start } = useGenerationJob("website", {
+  const { busy, pending, error: jobError, statusLabel, start, retry, cancel, cancelling } = useGenerationJob("website", {
     onResume: showGeneration,
     onFinish: async (generation) => {
       if (await showGeneration(generation)) {
@@ -393,6 +426,7 @@ export function WebsiteBuilder() {
     if (source.prompt) setPrompt(source.prompt);
     const settings = source.settings || {};
     applyTheme({ style: settings.website_type, palette: settings.palette, language: settings.language });
+    if (settings.model) setModel(settings.model);
     setTab("generate");
   });
 
@@ -461,7 +495,7 @@ export function WebsiteBuilder() {
 
   function submit(event) {
     event.preventDefault();
-    if (!prompt.trim() || busy) return;
+    if (!prompt.trim() || busy || websiteCost == null || insufficientCredits) return;
     setLoadError("");
     start("/api/website/generate", {
       prompt: prompt.trim(),
@@ -469,6 +503,7 @@ export function WebsiteBuilder() {
       palette,
       language,
       with_hero_image: withImage,
+      model,
     });
   }
 
@@ -476,7 +511,11 @@ export function WebsiteBuilder() {
     setSpec(next);
     setIsSample(false);
   };
-  const websiteCost = (config.credit_prices?.website ?? 2) + (withImage ? config.credit_prices?.image_per_image ?? 1 : 0);
+  const websiteCost = config.credit_prices?.website == null || (withImage && config.credit_prices?.image_per_image == null)
+    ? null
+    : config.credit_prices.website + (withImage ? config.credit_prices.image_per_image : 0);
+  const insufficientCredits = websiteCost != null && typeof user?.credits_balance === "number" && user.credits_balance < websiteCost;
+  const creditBalanceReady = typeof user?.credits_balance === "number";
   const error = jobError || loadError;
   const tabs = [["generate", "Tạo bằng AI"], ["edit", "Chỉnh sửa"], ["publish", "Lưu & xuất bản"]];
 
@@ -487,16 +526,21 @@ export function WebsiteBuilder() {
         <h1>Ý tưởng của bạn. <span>Một website hoàn chỉnh.</span></h1>
         <p>AI viết nội dung nhiều phần, bạn chỉnh sửa, rồi tải về hoặc xuất bản với đường dẫn riêng.</p>
       </div>
-      <Link className="image-history" to="/sites"><span aria-hidden="true">⌘</span> Website của tôi</Link>
+      <Link className="image-history" to="/sites"><WebsiteIcon name="sites" /> Website của tôi</Link>
     </div>
     <div className="website-workspace">
       <div className="website-builder-panel">
         <div className="site-tabs" role="tablist" aria-label="Các bước tạo website">
           {tabs.map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key}
-              className={`site-tab${tab === key ? " is-selected" : ""}`} onClick={() => setTab(key)}>{label}</button>
+            <button key={key} type="button" role="tab" aria-selected={tab === key} aria-disabled={key !== "generate" && isSample}
+              disabled={key !== "generate" && isSample}
+              title={key !== "generate" && isSample ? "Hãy tạo website trước" : undefined}
+              className={`site-tab${tab === key ? " is-selected" : ""}`} onClick={() => setTab(key)}>
+              {key !== "generate" && isSample && <WebsiteIcon name="lock" size={14} />}{label}
+            </button>
           ))}
         </div>
+        {isSample && <p className="website-tab-hint">Hãy tạo website trước để mở khóa chỉnh sửa và lưu & xuất bản.</p>}
 
         {tab === "generate" && <form id="website-builder-form" onSubmit={submit}>
           <label className="field-label" htmlFor="website-prompt">Bạn muốn tạo website như thế nào?</label>
@@ -506,41 +550,57 @@ export function WebsiteBuilder() {
               onChange={(event) => setPrompt(event.target.value)} />
             <span className="prompt-count">{prompt.length} / 600</span>
           </div>
-          <PromptChips items={[["＋ Câu chuyện thương hiệu", "có câu chuyện thương hiệu"], ["＋ Dịch vụ nổi bật", "nêu rõ các dịch vụ nổi bật"], ["＋ Giọng văn thân thiện", "giọng văn gần gũi, thân thiện"]]}
-            value={prompt} onChange={setPrompt} className="website-quick-prompts" chipClass="website-prompt-chip" />
+          <div className="prompt-toolbar">
+            <PromptChips items={[["＋ Câu chuyện thương hiệu", "có câu chuyện thương hiệu"], ["＋ Dịch vụ nổi bật", "nêu rõ các dịch vụ nổi bật"], ["＋ Giọng văn thân thiện", "giọng văn gần gũi, thân thiện"]]}
+              value={prompt} onChange={setPrompt} className="website-quick-prompts" chipClass="website-prompt-chip" />
+          </div>
           <div className="form-divider" />
           <div className="field-heading"><span className="field-label">Loại website</span><span className="field-hint">Ảnh hưởng nội dung và kiểu chữ</span></div>
           <div className="website-type-options" role="group" aria-label="Chọn loại website">
             {TYPES.map(([key, icon, label]) => (
               <button key={key} type="button" className={`website-type-option${type === key ? " is-selected" : ""}`} aria-pressed={type === key} onClick={() => setType(key)}>
-                <span className={`website-type-icon type-${key}`} aria-hidden="true">{icon}</span><span>{label}</span>
+                <span className={`website-type-icon type-${key}`}><WebsiteIcon name={icon} size={19} /></span><span>{label}</span>
               </button>
             ))}
           </div>
-          <div className="form-divider" />
-          <div className="website-style-row">
-            <div><span className="field-label">Bảng màu</span>
-              <div className="website-palette-options" role="group" aria-label="Chọn bảng màu">
-                {PALETTES.map(([key, label]) => (
-                  <button key={key} type="button" className={`palette-option${palette === key ? " is-selected" : ""}`} aria-label={label} aria-pressed={palette === key} onClick={() => setPalette(key)}>
-                    <span className={`palette-swatch palette-${key}`} />
-                  </button>
-                ))}
+          <details className="website-more-options">
+            <summary>
+              <span>Tùy chọn thêm</span>
+              <small>
+                {config.models?.website?.find((item) => item.id === model)?.name || model} · {PALETTES.find(([key]) => key === palette)?.[1] || "Tự chọn"} · {language} · Ảnh đầu trang {withImage ? "bật" : "tắt"}
+              </small>
+            </summary>
+            <div className="website-options-content">
+              <div className="field-heading"><span className="field-label">Model</span></div>
+              <ModelPicker kind="website" value={model} onChange={setModel} disabled={busy} />
+              <div className="website-style-row">
+                <div><span className="field-label">Bảng màu</span>
+                  <div className="website-palette-options" role="group" aria-label="Chọn bảng màu">
+                    {PALETTES.map(([key, label]) => (
+                      <button key={key} type="button" className={`palette-option${palette === key ? " is-selected" : ""}`} aria-label={label} aria-pressed={palette === key} onClick={() => setPalette(key)}>
+                        <span className={`palette-swatch palette-${key}`} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="website-language" htmlFor="website-language"><span className="field-label">Ngôn ngữ</span>
+                  <select id="website-language" value={language} onChange={(event) => setLanguage(event.target.value)}>
+                    <option>Tiếng Việt</option><option>English</option>
+                  </select>
+                </label>
               </div>
+              <label className="site-checkbox">
+                <input type="checkbox" checked={withImage} onChange={(event) => setWithImage(event.target.checked)} />
+                <span>Tạo ảnh đầu trang bằng AI {config.credit_prices?.image_per_image != null && <small>(+{config.credit_prices.image_per_image} credit)</small>}</span>
+              </label>
             </div>
-            <label className="website-language" htmlFor="website-language"><span className="field-label">Ngôn ngữ</span>
-              <select id="website-language" value={language} onChange={(event) => setLanguage(event.target.value)}>
-                <option>Tiếng Việt</option><option>English</option>
-              </select>
-            </label>
-          </div>
-          <label className="site-checkbox">
-            <input type="checkbox" checked={withImage} onChange={(event) => setWithImage(event.target.checked)} />
-            <span>Tạo ảnh hero bằng AI <small>(+{config.credit_prices?.image_per_image ?? 1} credit)</small></span>
-          </label>
-          <button type="submit" className="generate-button website-generate-button" disabled={busy}>
+          </details>
+          {websiteCost == null && <p className="website-credit-warning" role="status">Đang tải giá tạo website…</p>}
+          {insufficientCredits && <p className="website-credit-warning" role="status">Bạn còn {user.credits_balance} credit, cần {websiteCost} credit. <Link to="/billing">Nạp credit</Link></p>}
+          <button type="submit" className="generate-button website-generate-button" disabled={busy || !prompt.trim() || websiteCost == null || !creditBalanceReady || insufficientCredits}>
             <span aria-hidden="true">✦</span> {busy ? (statusLabel || "Đang gửi yêu cầu...") : <>Tạo website <span className="generation-cost">· {websiteCost} credit</span></>} <span className="button-arrow" aria-hidden="true">↗</span>
           </button>
+          {pending && <button type="button" className="generation-cancel" disabled={cancelling} onClick={cancel}>{cancelling ? "Đang huỷ…" : "Huỷ tác vụ"}</button>}
           {busy && <p className="site-hint"><JobProgress label={statusLabel} fallback="AI đang viết nội dung..." /></p>}
           {!isSample && !busy && <p className="site-hint">Tạo lại sẽ thay nội dung đang chỉnh sửa bằng bản mới.</p>}
         </form>}
@@ -554,27 +614,29 @@ export function WebsiteBuilder() {
           <PublishPanel key={site?.id || "new"} spec={spec} theme={theme} site={site} setSite={setSite}
             generationId={generationId} dirty={dirty} markSaved={() => setSavedSnapshot(snapshot)} notify={setToast} />
         )}
-        {error && <p className="website-generation-error" role="alert">{error}</p>}
+        {error && <div className="website-generation-error" role="alert"><p>{error}</p>{jobError && <button type="button" onClick={retry}>Thử lại</button>}</div>}
       </div>
 
       <section className="website-preview-panel" aria-label="Xem trước website">
         <div className="website-preview-toolbar">
           <div className="website-browser-dots" aria-hidden="true"><i /><i /><i /></div>
-          <div className="website-address"><span aria-hidden="true">⌑</span> {site ? `${window.location.host}/s/${site.slug}` : "ban-website-moi.vn"}</div>
+          <div className="website-address">{site?.status === "published" ? publicSiteUrl(site.public_path) : "Bản xem trước"}</div>
           <div className="website-device-options" role="group" aria-label="Chọn thiết bị xem trước">
-            {[["desktop", "▰", "Xem trên máy tính"], ["mobile", "▯", "Xem trên điện thoại"]].map(([key, icon, label]) => (
-              <button key={key} type="button" className={`device-option${device === key ? " is-selected" : ""}`} aria-label={label} aria-pressed={device === key} onClick={() => setDevice(key)}>{icon}</button>
+            {[["desktop", "Xem trên máy tính"], ["mobile", "Xem trên điện thoại"]].map(([key, label]) => (
+              <button key={key} type="button" className={`device-option${device === key ? " is-selected" : ""}`} aria-label={label} aria-pressed={device === key} onClick={() => setDevice(key)}><WebsiteIcon name={key} /></button>
             ))}
           </div>
         </div>
         <div className="website-preview-wrap site-frame-wrap" data-device={device}>
-          {html
-            ? <iframe className="site-frame" title="Xem trước website" srcDoc={html} sandbox="allow-same-origin" />
-            : <p className="site-hint">Đang dựng bản xem trước…</p>}
+          {html && <iframe className="site-frame" title="Xem trước website" srcDoc={html} sandbox="allow-same-origin" />}
+          {!html && !error && <p className="site-hint">Đang dựng bản xem trước…</p>}
+          {busy && <div className="website-preview-message is-loading" role="status"><span className="website-preview-spinner" />{statusLabel || "Đang tạo website…"}</div>}
+          {error && <div className="website-preview-message is-error" role="alert"><strong>Chưa thể tạo bản xem trước</strong><span>{error}</span></div>}
+          {previewError && <div className="website-preview-message is-error" role="alert"><strong>Lỗi xem trước</strong><span>{previewError}</span></div>}
         </div>
         <div className="website-preview-footer">
           <div className="website-preview-status"><span className="website-status-dot" />
-            <span>{busy ? (statusLabel || "AI đang tạo nội dung") : previewError || (isSample ? "Nội dung mẫu" : dirty ? "Có thay đổi chưa lưu" : "Bản xem trước trực tiếp")}</span>
+            <span>{busy ? "Đang tạo website" : error || previewError || (isSample ? "Nội dung mẫu" : dirty ? "Có thay đổi chưa lưu" : "Bản xem trước trực tiếp")}</span>
           </div>
           <span className="website-preview-device-label">{device === "desktop" ? "Desktop" : "Mobile · 390 px"}</span>
         </div>
@@ -649,7 +711,7 @@ export function SitesPage() {
           <div className="library-preview is-website">
             {site.hero_image
               ? <img src={`/api/generations/${site.hero_image.generation_id}/assets/${site.hero_image.asset_id}`} alt="" loading="lazy" />
-              : <><span aria-hidden="true">⌘</span><strong>{site.name}</strong></>}
+              : <><WebsiteIcon name="sites" /><strong>{site.name}</strong></>}
           </div>
           <div className="library-card-body">
             <div className="library-card-meta">

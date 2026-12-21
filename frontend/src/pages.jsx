@@ -3,42 +3,41 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api.js";
 import { useAuth } from "./auth-context.js";
 
-export function HomePage() {
-  const { user } = useAuth();
-  return (
-    <>
-      <section className="hero">
-        <div className="hero-content">
-          <span className="badge">AI CREATIVE PLATFORM</span>
-          <h1>Sáng tạo mọi thứ bằng AI</h1>
-          <p>Tạo hình ảnh, video và website bằng trí tuệ nhân tạo.</p>
-          <Link to={user ? "/dashboard" : "/register"} className="btn primary">Bắt đầu ngay</Link>
-        </div>
-      </section>
-      <section className="features">
-        <h2>Công cụ AI</h2>
-        <div className="feature-grid">
-          <article className="feature-card">🎨<h3>Tạo hình ảnh</h3><p>Tạo hình ảnh bằng AI.</p></article>
-          <article className="feature-card">🎬<h3>Tạo video</h3><p>Tạo video bằng AI.</p></article>
-          <article className="feature-card">🌐<h3>Tạo website</h3><p>AI tự động xây dựng website.</p></article>
-        </div>
-      </section>
-    </>
-  );
+function PasswordVisibilityButton({ visible, inputId, onToggle }) {
+  return <button
+    type="button"
+    className="password-visibility-toggle"
+    aria-label={visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+    aria-controls={inputId}
+    aria-pressed={visible}
+    onClick={onToggle}
+  >
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      {!visible && <path d="m3 3 18 18" />}
+    </svg>
+  </button>;
 }
 
 export function AuthPage({ mode }) {
   const isRegister = mode === "register";
   const { user, config, login, register } = useAuth();
   const [values, setValues] = useState({ full_name: "", email: "", password: "", password_confirm: "", terms: false });
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const socialError = error;
 
   useEffect(() => {
-    if (user) navigate(user.role === "admin" ? "/admin" : "/dashboard", { replace: true });
-  }, [user, navigate]);
+    // Keep newly registered, unverified users on the registration flow so they
+    // can enter the code sent to their inbox.
+    if (user && !(location.pathname === "/register" && !user.email_verified)) {
+      navigate(user.role === "admin" ? "/admin" : "/dashboard", { replace: true });
+    }
+  }, [user, navigate, location.pathname]);
 
   function update(event) {
     const { name, value, checked, type } = event.target;
@@ -52,7 +51,7 @@ export function AuthPage({ mode }) {
     try {
       if (isRegister) {
         await register(values);
-        navigate("/dashboard", { replace: true });
+        navigate("/verify-email", { replace: true });
       } else {
         const signedIn = await login(values.email, values.password);
         navigate(location.state?.from || (signedIn.role === "admin" ? "/admin" : "/dashboard"), { replace: true });
@@ -71,14 +70,14 @@ export function AuthPage({ mode }) {
         <span className="login-eyebrow">{isRegister ? "BẮT ĐẦU SÁNG TẠO" : "CHÀO MỪNG TRỞ LẠI"}</span>
         <h1>{isRegister ? "Tạo tài khoản" : "Đăng nhập"}</h1>
         <p className="login-intro">
-          {isRegister ? "Đăng ký để trải nghiệm các công cụ sáng tạo bằng AI." : "Đăng nhập để tiếp tục sáng tạo cùng WebAiAuto."}
+          {isRegister ? "Đăng ký để trải nghiệm các công cụ sáng tạo bằng AI." : "Đăng nhập để tiếp tục sáng tạo cùng C9Studio."}
         </p>
-        {error && <p className="login-error" role="alert">{error}</p>}
+        {socialError && <p className="login-error" role="alert">{socialError}</p>}
 
         {isRegister && (
           <div className="form-notice" role="status">
             {config.registration_enabled
-              ? "Tài khoản mới được lưu vào PostgreSQL và nhận 10 credit khởi tạo."
+              ? "Tài khoản mới nhận 10 credit miễn phí sau khi xác thực email."
               : "Hãy cấu hình DATABASE_URL và khởi động lại backend để bật đăng ký tài khoản."}
           </div>
         )}
@@ -90,14 +89,24 @@ export function AuthPage({ mode }) {
           </>}
           <label htmlFor="auth-email">Email</label>
           <input id="auth-email" name="email" value={values.email} onChange={update} type="email" placeholder="you@example.com" autoComplete={isRegister ? "email" : "username"} maxLength={255} required disabled={isRegister && (!config.registration_enabled || submitting)} />
-          <label htmlFor="auth-password">Mật khẩu</label>
-          <input id="auth-password" name="password" value={values.password} onChange={update} type="password" placeholder={isRegister ? "Tối thiểu 8 ký tự" : "Nhập mật khẩu"} autoComplete={isRegister ? "new-password" : "current-password"} minLength={isRegister ? 8 : undefined} maxLength={128} required disabled={isRegister && (!config.registration_enabled || submitting)} />
+          <div className="auth-label-row">
+            <label htmlFor="auth-password">Mật khẩu</label>
+            {!isRegister && <Link to="/forgot-password" className="auth-forgot">Quên mật khẩu?</Link>}
+          </div>
+          <div className="password-input-wrap">
+            <input id="auth-password" name="password" value={values.password} onChange={update} type={passwordVisible ? "text" : "password"} placeholder={isRegister ? "Tối thiểu 8 ký tự" : "Nhập mật khẩu"} autoComplete={isRegister ? "new-password" : "current-password"} minLength={isRegister ? 8 : undefined} maxLength={128} required disabled={isRegister && (!config.registration_enabled || submitting)} />
+            <PasswordVisibilityButton
+              visible={passwordVisible}
+              inputId="auth-password"
+              onToggle={() => setPasswordVisible((visible) => !visible)}
+            />
+          </div>
           {isRegister && <>
             <label htmlFor="auth-password-confirm">Xác nhận mật khẩu</label>
             <input id="auth-password-confirm" name="password_confirm" value={values.password_confirm} onChange={update} type="password" placeholder="Nhập lại mật khẩu" autoComplete="new-password" minLength={8} maxLength={128} required disabled={!config.registration_enabled || submitting} />
             <label className="register-terms">
               <input name="terms" type="checkbox" checked={values.terms} onChange={update} required disabled={!config.registration_enabled || submitting} />
-              <span>Tôi đồng ý với điều khoản sử dụng và chính sách bảo mật.</span>
+              <span>Tôi đồng ý với <Link to="/terms" target="_blank">điều khoản sử dụng</Link> và <Link to="/privacy" target="_blank">chính sách bảo mật</Link>.</span>
             </label>
           </>}
           <button className="btn primary login-submit" type="submit" disabled={submitting || (isRegister && !config.registration_enabled)}>
@@ -134,8 +143,8 @@ export function Dashboard() {
   ];
   return (
     <section className="dashboard">
-      <h1>Dashboard</h1>
-      <p>Chào mừng bạn đến với WebAiAuto.</p>
+      <h1>Trang chủ</h1>
+      <p>Chào mừng bạn đến với C9Studio.</p>
       <div className="tool-grid">
         {tools.map((tool) => <Link key={tool.href} to={tool.href} className="tool-card">
           <div className="tool-icon">{tool.icon}</div><h2>{tool.title}</h2><p>{tool.description}</p>
@@ -175,7 +184,7 @@ export function ContactPage() {
       <div className="contact-heading">
         <span className="contact-eyebrow">KẾT NỐI VỚI CHÚNG TÔI</span>
         <h1>Bạn cần hỗ trợ?</h1>
-        <p>Gửi lời nhắn cho đội ngũ WebAiAuto. Chúng tôi luôn sẵn sàng lắng nghe ý kiến của bạn.</p>
+        <p>Gửi lời nhắn cho đội ngũ C9Studio. Chúng tôi luôn sẵn sàng lắng nghe ý kiến của bạn.</p>
       </div>
       <div className="contact-layout">
         <aside className="contact-aside">

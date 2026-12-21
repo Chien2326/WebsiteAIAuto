@@ -112,10 +112,11 @@ def mark_creation_failed(pool: ConnectionPool, payment_id: str, message: str) ->
         )
 
 
-def _find_transaction_sql(gateway: str) -> str:
+def _find_transaction_sql(gateway: str, table: str = "") -> str:
+    """WHERE condition matching a gateway reference; table is an optional alias like "t."."""
     if gateway == "payos":
-        return "metadata->>'order_code' = %s"
-    return "replace(id::text, '-', '') = %s"
+        return f"{table}metadata->>'order_code' = %s"
+    return f"replace({table}id::text, '-', '') = %s"
 
 
 def record_payment_result(pool: ConnectionPool, result: GatewayResult) -> PaymentOutcome:
@@ -291,6 +292,34 @@ def credit_history(pool: ConnectionPool, user_id: str, limit: int = 100) -> list
         {"id": row[0], "amount": row[1], "type": row[2], "description": row[3], "created_at": _iso(row[4])}
         for row in rows
     ]
+
+
+def receipt_details(pool: ConnectionPool, gateway: str, reference: str) -> dict[str, object] | None:
+    """Data for the receipt email of a succeeded payment."""
+    with pool.connection() as connection:
+        row = connection.execute(
+            f"""
+            SELECT t.id::text, t.amount, t.gateway, t.metadata, t.updated_at,
+                   u.email, COALESCE(u.full_name, '')
+            FROM transactions AS t JOIN users AS u ON u.id = t.user_id
+            WHERE t.gateway = %s AND {_find_transaction_sql(gateway, "t.")}
+              AND t.status = 'succeeded' AND u.deleted_at IS NULL
+            """,
+            (gateway, reference),
+        ).fetchone()
+    if row is None:
+        return None
+    metadata = row[3] if isinstance(row[3], dict) else {}
+    return {
+        "payment_id": row[0],
+        "amount": int(row[1]),
+        "gateway": row[2],
+        "package_name": metadata.get("package_name", ""),
+        "credits": int(metadata.get("credits", 0)),
+        "paid_at": row[4],
+        "email": row[5],
+        "name": row[6],
+    }
 
 
 def payment_reference(payment_id: str) -> str:

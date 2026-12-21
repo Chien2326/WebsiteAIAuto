@@ -9,7 +9,7 @@ from psycopg import Error as PsycopgError
 from psycopg_pool import PoolTimeout
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.dependencies import CurrentUser, DbPool
+from app.core.dependencies import CurrentUser, DbPool, VerifiedUser
 from app.database.connection import get_connection_pool
 from app.services import sites
 from app.services.generations import asset_url
@@ -89,7 +89,7 @@ def _zip_response(content: bytes, slug: str) -> Response:
 @router.get("/api/website/sample")
 async def website_sample(
     user: CurrentUser,
-    style: Literal["coffee", "portfolio", "agency", "restaurant"] = "coffee",
+    style: Literal["general", "culture", "coffee", "portfolio", "agency", "restaurant"] = "general",
     language: Literal["Tiếng Việt", "English"] = "Tiếng Việt",
 ) -> dict[str, object]:
     return {"spec": sample_spec(style, language).model_dump(mode="json")}
@@ -166,7 +166,7 @@ async def save_version(
 async def publish_site(
     website_id: UUID,
     payload: PublishPayload,
-    user: CurrentUser,
+    user: VerifiedUser,
     pool: DbPool,
 ) -> dict[str, object]:
     await _run(sites.set_published, pool, user.id, str(website_id), payload.published)

@@ -39,7 +39,8 @@ export function PricingPage() {
   const [method, setMethod] = useState("");
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
-  const prices = config.credit_prices || { image_per_image: 1, video_per_second: 2, website: 2 };
+  const prices = config.credit_prices || { image_per_image: 3, video_per_video: 7, website: 10 };
+  const freeCredits = 10;
 
   useEffect(() => {
     api("/api/billing/packages")
@@ -75,11 +76,11 @@ export function PricingPage() {
   return (
     <main className="pricing-page">
       <header className="pricing-heading">
-        <span className="pricing-eyebrow">BẢNG GIÁ WEBAIAUTO</span>
+        <span className="pricing-eyebrow">BẢNG GIÁ C9STUDIO</span>
         <h1>Mua credit, <span>dùng cho mọi công cụ.</span></h1>
         <p>Trả trước, không thuê bao, không tự gia hạn. Credit không hết hạn.</p>
         <span className="pricing-sample-note">
-          1 ảnh = {prices.image_per_image} credit · Video = {prices.video_per_second} credit/giây · Website = {prices.website} credit
+          1 ảnh = {prices.image_per_image} credit · 1 video = {prices.video_per_video} credit · 1 website = {prices.website} credit
         </span>
       </header>
 
@@ -88,12 +89,26 @@ export function PricingPage() {
 
       {catalog && <>
         <section className="pricing-grid pricing-grid-4" aria-label="Các gói credit">
-          {catalog.packages.map((item) => (
+          <article className="pricing-card pricing-current">
+            <div className="pricing-plan-heading">
+              <h2>Hiện tại</h2>
+              <p>{freeCredits} credit miễn phí</p>
+            </div>
+            <div className="pricing-amount"><strong>Miễn phí</strong></div>
+            <span className="pricing-current-label">Tài khoản dùng thử</span>
+            <div className="pricing-divider" />
+            <ul>
+              <li><span aria-hidden="true">✓</span>≈ {Math.floor(freeCredits / prices.image_per_image)} ảnh</li>
+              <li><span aria-hidden="true">✓</span>≈ {Math.floor(freeCredits / prices.video_per_video)} video</li>
+              <li><span aria-hidden="true">✓</span>≈ {Math.floor(freeCredits / prices.website)} website</li>
+            </ul>
+          </article>
+          {catalog.packages.filter((item) => item.id !== "starter").map((item) => (
             <article key={item.id} className={`pricing-card${item.featured ? " is-featured" : ""}${selected === item.id ? " is-selected" : ""}`}>
               {item.featured && <span className="pricing-popular">PHỔ BIẾN</span>}
               <div className="pricing-plan-heading">
                 <h2>{item.name}</h2>
-                <p>{item.credits} credit{item.bonus_percent ? ` · tặng thêm ${item.bonus_percent}%` : ""}</p>
+                <p>{item.credits} credit{item.bonus_percent > 0 && <span className="pricing-bonus-badge">+{item.bonus_percent}%</span>}</p>
               </div>
               <div className="pricing-amount"><strong>{vnd(item.price_vnd)}</strong></div>
               <button type="button" className={`pricing-select${selected === item.id ? " is-selected" : ""}`}
@@ -103,7 +118,7 @@ export function PricingPage() {
               <div className="pricing-divider" />
               <ul>
                 <li><span aria-hidden="true">✓</span>≈ {Math.floor(item.credits / prices.image_per_image)} ảnh</li>
-                <li><span aria-hidden="true">✓</span>≈ {Math.floor(item.credits / (prices.video_per_second * 5))} video 5 giây</li>
+                <li><span aria-hidden="true">✓</span>≈ {Math.floor(item.credits / prices.video_per_video)} video</li>
                 <li><span aria-hidden="true">✓</span>≈ {Math.floor(item.credits / prices.website)} website</li>
               </ul>
             </article>
@@ -111,10 +126,10 @@ export function PricingPage() {
         </section>
 
         <section className="checkout-panel" aria-label="Thanh toán">
-          <h2>Phương thức thanh toán</h2>
+          {catalog.methods.length > 1 && <h2>Phương thức thanh toán</h2>}
           {catalog.methods.length === 0
             ? <p className="site-hint">Chưa có cổng thanh toán nào được cấu hình. Vui lòng <Link to="/contact">liên hệ</Link> để mua credit.</p>
-            : <div className="checkout-methods" role="radiogroup" aria-label="Chọn phương thức">
+            : catalog.methods.length === 1 ? null : <div className="checkout-methods" role="radiogroup" aria-label="Chọn phương thức">
               {catalog.methods.map((item) => (
                 <button key={item.id} type="button" role="radio" aria-checked={method === item.id}
                   className={`checkout-method${method === item.id ? " is-selected" : ""}`} onClick={() => setMethod(item.id)}>

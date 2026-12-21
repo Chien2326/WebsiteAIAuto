@@ -15,9 +15,60 @@ from app.services.site_builder import (
     sample_spec,
     zip_bundle,
 )
-from app.services.sites import SLUG_PATTERN, SiteError, validate_slug
+from app.services.sites import SLUG_PATTERN, SiteError, admin_unpublish, set_published, validate_slug
 
 XSS = '<script>alert(1)</script>"\'><img src=x onerror=alert(2)>'
+
+
+class _SiteDb:
+    def __init__(self, status="published"):
+        self.status = status
+        self.calls = []
+        self.result = None
+
+    def execute(self, sql, params):
+        self.calls.append((sql, params))
+        if "SELECT status FROM websites" in sql:
+            self.result = (self.status,)
+        elif "UPDATE websites" in sql and "RETURNING id::text, name, slug" in sql:
+            self.result = ("website-1", "Demo", "demo", None)
+        elif "INSERT INTO admin_activity_logs" in sql:
+            self.result = None
+        return self
+
+    def fetchone(self):
+        return self.result
+
+    def transaction(self):
+        from contextlib import nullcontext
+        return nullcontext()
+
+
+class _SitePool:
+    def __init__(self, connection):
+        self.connection_obj = connection
+
+    def connection(self):
+        from contextlib import contextmanager
+        @contextmanager
+        def context():
+            yield self.connection_obj
+        return context()
+
+
+class WebsiteModerationTests(unittest.TestCase):
+    def test_admin_unpublish_suspends_without_deleting_and_writes_audit(self):
+        connection = _SiteDb()
+        result = admin_unpublish(_SitePool(connection), "website-1", "admin-1", "Vi phạm chính sách")
+        self.assertEqual(result["id"], "website-1")
+        self.assertTrue(any("SET status='suspended'" in sql for sql, _ in connection.calls))
+        self.assertTrue(any("INSERT INTO admin_activity_logs" in sql for sql, _ in connection.calls))
+        self.assertFalse(any("DELETE" in sql for sql, _ in connection.calls))
+
+    def test_user_cannot_republish_admin_suspended_website(self):
+        with self.assertRaises(SiteError) as raised:
+            set_published(_SitePool(_SiteDb("suspended")), "user-1", "website-1", True)
+        self.assertEqual(raised.exception.status_code, 403)
 
 
 def spec(**overrides) -> SiteSpec:

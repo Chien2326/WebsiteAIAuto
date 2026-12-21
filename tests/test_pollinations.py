@@ -102,6 +102,22 @@ class PollinationsClientTests(unittest.IsolatedAsyncioTestCase):
         with mock(reply(json.dumps(broken))), self.assertRaises(AIProviderError):
             await generate_website("cafe", "coffee", "sage", "English", "key")
 
+    async def test_selected_model_is_forwarded_to_pollinations(self) -> None:
+        seen = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            if request.url.path.startswith("/image/"):
+                return httpx.Response(200, headers={"content-type": "image/png"}, content=b"png")
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(WEBSITE)}}]})
+
+        with mock(handler):
+            await generate_images("p", "3D", "1:1", 1, "key", model="flux")
+            await generate_website("cafe", "coffee", "sage", "English", "key", model="gemini")
+
+        self.assertEqual(seen[0].url.params["model"], "flux")
+        self.assertEqual(json.loads(seen[1].content)["model"], "gemini")
+
 
 if __name__ == "__main__":
     unittest.main()

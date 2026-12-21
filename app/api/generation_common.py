@@ -25,6 +25,7 @@ async def start_generation_or_http_error(
     settings: dict[str, object],
     cost: int,
     produce: Callable[[], Awaitable[GenerationOutput]],
+    request_id: str,
 ) -> dict[str, object]:
     """Charge credits, queue the job, and return the new generation (HTTP 202)."""
     enforce(
@@ -41,6 +42,7 @@ async def start_generation_or_http_error(
             settings,
             cost,
             produce,
+            request_id,
         )
     except InsufficientCreditsError as error:
         raise HTTPException(

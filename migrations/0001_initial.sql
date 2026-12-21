@@ -1,4 +1,4 @@
--- WebAiAuto database schema (v2)
+-- C9Studio database schema (v2)
 -- Target: PostgreSQL 13+
 -- Applied by `python -m app.migrate` inside one transaction. Do not edit an
 -- applied migration; add a new numbered file instead.

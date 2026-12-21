@@ -3,7 +3,7 @@ import random
 from dataclasses import dataclass
 
 from app.core.config import POLLINATIONS_IMAGE_MODEL
-from app.services import pollinations
+from app.services import cloudflare_ai, gemini, kie_image, pollinations
 from app.services.ai_errors import AIProviderError
 
 MODEL = POLLINATIONS_IMAGE_MODEL
@@ -32,21 +32,43 @@ class GeneratedImage:
         return EXTENSION_BY_TYPE[self.content_type]
 
 
-async def generate_image(prompt: str, style: str, aspect_ratio: str, api_key: str) -> GeneratedImage:
+async def generate_image(
+    prompt: str,
+    style: str,
+    aspect_ratio: str,
+    api_key: str,
+    model: str = MODEL,
+    provider: str = "pollinations",
+) -> GeneratedImage:
     request_prompt = f"{prompt}\n\nStyle: {STYLE_DESCRIPTIONS[style]}. Generate one image."
-    content_type, content = await pollinations.fetch_media(
-        pollinations.prompt_path("image", request_prompt),
-        {
-            "model": MODEL,
-            "aspectRatio": aspect_ratio,
-            "seed": random.SystemRandom().randint(0, 2**31 - 1),
-        },
-        api_key,
-        action="tạo ảnh",
-        timeout_seconds=TIMEOUT_SECONDS,
-        max_bytes=MAX_IMAGE_BYTES,
-        allowed_types=set(EXTENSION_BY_TYPE),
-    )
+    if provider == "kie":
+        content_type, content = await kie_image.generate(request_prompt, aspect_ratio, api_key)
+    elif provider == "cloudflare":
+        content_type, content = await cloudflare_ai.generate_image(request_prompt, aspect_ratio, model, api_key)
+    elif provider == "gemini":
+        content_type, content = await gemini.generate_image_media(
+            request_prompt,
+            aspect_ratio,
+            model,
+            api_key,
+            timeout_seconds=TIMEOUT_SECONDS,
+            max_bytes=MAX_IMAGE_BYTES,
+            allowed_types=set(EXTENSION_BY_TYPE),
+        )
+    else:
+        content_type, content = await pollinations.fetch_media(
+            pollinations.prompt_path("image", request_prompt),
+            {
+                "model": model,
+                "aspectRatio": aspect_ratio,
+                "seed": random.SystemRandom().randint(0, 2**31 - 1),
+            },
+            api_key,
+            action="tạo ảnh",
+            timeout_seconds=TIMEOUT_SECONDS,
+            max_bytes=MAX_IMAGE_BYTES,
+            allowed_types=set(EXTENSION_BY_TYPE),
+        )
     return GeneratedImage(content_type, content)
 
 
@@ -56,6 +78,8 @@ async def generate_images(
     aspect_ratio: str,
     quantity: int,
     api_key: str,
+    model: str = MODEL,
+    provider: str = "pollinations",
 ) -> tuple[list[GeneratedImage], list[AIProviderError]]:
     """Generate images concurrently. Returns (successful images, provider errors).
 
@@ -63,7 +87,10 @@ async def generate_images(
     are returned so the caller can keep partial results and refund the rest.
     """
     results = await asyncio.gather(
-        *(generate_image(prompt, style, aspect_ratio, api_key) for _ in range(quantity)),
+        *(
+            generate_image(prompt, style, aspect_ratio, api_key, model=model, provider=provider)
+            for _ in range(quantity)
+        ),
         return_exceptions=True,
     )
     images: list[GeneratedImage] = []
