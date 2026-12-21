@@ -3,127 +3,41 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api.js";
 import { useAuth } from "./auth-context.js";
 
-export function HomePage() {
-  const { user } = useAuth();
-  return (
-    <>
-      <section className="hero">
-        <div className="hero-content">
-          <span className="badge">AI CREATIVE PLATFORM</span>
-          <h1>Sáng tạo mọi thứ bằng AI</h1>
-          <p>Tạo hình ảnh, video và website bằng trí tuệ nhân tạo.</p>
-          <Link to={user ? "/dashboard" : "/register"} className="btn primary">Bắt đầu ngay</Link>
-        </div>
-      </section>
-      <section className="features">
-        <h2>Công cụ AI</h2>
-        <div className="feature-grid">
-          <article className="feature-card">🎨<h3>Tạo hình ảnh</h3><p>Tạo hình ảnh bằng AI.</p></article>
-          <article className="feature-card">🎬<h3>Tạo video</h3><p>Tạo video bằng AI.</p></article>
-          <article className="feature-card">🌐<h3>Tạo website</h3><p>AI tự động xây dựng website.</p></article>
-        </div>
-      </section>
-    </>
-  );
-}
-
-export function PricingPage() {
-  const [selectedPlan, setSelectedPlan] = useState("creator");
-  const plans = [
-    {
-      id: "free",
-      name: "Dùng thử",
-      description: "Bắt đầu khám phá các công cụ sáng tạo AI.",
-      price: "0đ",
-      period: "mãi mãi",
-      features: ["10 credit khởi tạo khi đăng ký", "Truy cập công cụ tạo ảnh", "Trải nghiệm tạo video và website"],
-      action: "Bắt đầu miễn phí",
-    },
-    {
-      id: "creator",
-      name: "Creator",
-      description: "Dành cho nhà sáng tạo nội dung độc lập.",
-      price: "199.000đ",
-      period: "/ tháng",
-      features: ["Bao gồm các công cụ AI sáng tạo", "Phù hợp cho dự án cá nhân", "Hỗ trợ qua email"],
-      action: "Chọn Creator",
-      featured: true,
-    },
-    {
-      id: "studio",
-      name: "Studio",
-      description: "Dành cho nhóm nhỏ và nhu cầu chuyên nghiệp.",
-      price: "499.000đ",
-      period: "/ tháng",
-      features: ["Bao gồm các công cụ AI sáng tạo", "Phù hợp cho quy trình của studio", "Liên hệ để tư vấn nhu cầu"],
-      action: "Chọn Studio",
-    },
-  ];
-  const selected = plans.find((plan) => plan.id === selectedPlan);
-
-  return (
-    <main className="pricing-page">
-      <header className="pricing-heading">
-        <span className="pricing-eyebrow">BẢNG GIÁ WEB AIAUTO</span>
-        <h1>Chọn gói phù hợp với <span>cách bạn sáng tạo.</span></h1>
-        <p>Bắt đầu miễn phí, nâng cấp khi bạn cần thêm không gian để phát triển ý tưởng.</p>
-        <span className="pricing-sample-note">Giá mẫu tham khảo · Chưa phải giá bán chính thức</span>
-      </header>
-
-      <section className="pricing-grid" aria-label="Các gói dịch vụ">
-        {plans.map((plan) => (
-          <article
-            key={plan.id}
-            className={`pricing-card${plan.featured ? " is-featured" : ""}${selectedPlan === plan.id ? " is-selected" : ""}`}
-          >
-            {plan.featured && <span className="pricing-popular">PHỔ BIẾN</span>}
-            <div className="pricing-plan-heading">
-              <h2>{plan.name}</h2>
-              <p>{plan.description}</p>
-            </div>
-            <div className="pricing-amount"><strong>{plan.price}</strong><span>{plan.period}</span></div>
-            <button
-              type="button"
-              className={`pricing-select${selectedPlan === plan.id ? " is-selected" : ""}`}
-              aria-pressed={selectedPlan === plan.id}
-              onClick={() => setSelectedPlan(plan.id)}
-            >
-              {selectedPlan === plan.id ? "Đã chọn gói này" : plan.action}
-            </button>
-            <div className="pricing-divider" />
-            <p className="pricing-includes">Gói này bao gồm:</p>
-            <ul>
-              {plan.features.map((feature) => <li key={feature}><span aria-hidden="true">✓</span>{feature}</li>)}
-            </ul>
-          </article>
-        ))}
-      </section>
-
-      {selected && (
-        <div className="pricing-next-step">
-          <p>Đang chọn <strong>{selected.name}</strong></p>
-          {selected.id === "studio"
-            ? <Link className="pricing-continue" to="/contact">Trao đổi với chúng tôi <span aria-hidden="true">→</span></Link>
-            : <Link className="pricing-continue" to="/register">Tiếp tục đăng ký <span aria-hidden="true">→</span></Link>}
-        </div>
-      )}
-      <p className="pricing-disclaimer">Giá và quyền lợi trả phí trên trang này là nội dung mẫu để tham khảo. Thanh toán và giới hạn gói chưa được kết nối; vui lòng xác nhận thông tin trước khi công bố.</p>
-    </main>
-  );
+function PasswordVisibilityButton({ visible, inputId, onToggle }) {
+  return <button
+    type="button"
+    className="password-visibility-toggle"
+    aria-label={visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+    aria-controls={inputId}
+    aria-pressed={visible}
+    onClick={onToggle}
+  >
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      {!visible && <path d="m3 3 18 18" />}
+    </svg>
+  </button>;
 }
 
 export function AuthPage({ mode }) {
   const isRegister = mode === "register";
   const { user, config, login, register } = useAuth();
   const [values, setValues] = useState({ full_name: "", email: "", password: "", password_confirm: "", terms: false });
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const socialError = error;
 
   useEffect(() => {
-    if (user) navigate(user.role === "admin" ? "/admin" : "/dashboard", { replace: true });
-  }, [user, navigate]);
+    // Keep newly registered, unverified users on the registration flow so they
+    // can enter the code sent to their inbox.
+    if (user && !(location.pathname === "/register" && !user.email_verified)) {
+      navigate(user.role === "admin" ? "/admin" : "/dashboard", { replace: true });
+    }
+  }, [user, navigate, location.pathname]);
 
   function update(event) {
     const { name, value, checked, type } = event.target;
@@ -137,7 +51,7 @@ export function AuthPage({ mode }) {
     try {
       if (isRegister) {
         await register(values);
-        navigate("/dashboard", { replace: true });
+        navigate("/verify-email", { replace: true });
       } else {
         const signedIn = await login(values.email, values.password);
         navigate(location.state?.from || (signedIn.role === "admin" ? "/admin" : "/dashboard"), { replace: true });
@@ -156,14 +70,14 @@ export function AuthPage({ mode }) {
         <span className="login-eyebrow">{isRegister ? "BẮT ĐẦU SÁNG TẠO" : "CHÀO MỪNG TRỞ LẠI"}</span>
         <h1>{isRegister ? "Tạo tài khoản" : "Đăng nhập"}</h1>
         <p className="login-intro">
-          {isRegister ? "Đăng ký để trải nghiệm các công cụ sáng tạo bằng AI." : "Đăng nhập để tiếp tục sáng tạo cùng WebAiAuto."}
+          {isRegister ? "Đăng ký để trải nghiệm các công cụ sáng tạo bằng AI." : "Đăng nhập để tiếp tục sáng tạo cùng C9Studio."}
         </p>
-        {error && <p className="login-error" role="alert">{error}</p>}
+        {socialError && <p className="login-error" role="alert">{socialError}</p>}
 
         {isRegister && (
           <div className="form-notice" role="status">
             {config.registration_enabled
-              ? "Tài khoản mới được lưu vào PostgreSQL và nhận 10 credit khởi tạo."
+              ? "Tài khoản mới nhận 10 credit miễn phí sau khi xác thực email."
               : "Hãy cấu hình DATABASE_URL và khởi động lại backend để bật đăng ký tài khoản."}
           </div>
         )}
@@ -175,14 +89,24 @@ export function AuthPage({ mode }) {
           </>}
           <label htmlFor="auth-email">Email</label>
           <input id="auth-email" name="email" value={values.email} onChange={update} type="email" placeholder="you@example.com" autoComplete={isRegister ? "email" : "username"} maxLength={255} required disabled={isRegister && (!config.registration_enabled || submitting)} />
-          <label htmlFor="auth-password">Mật khẩu</label>
-          <input id="auth-password" name="password" value={values.password} onChange={update} type="password" placeholder={isRegister ? "Tối thiểu 8 ký tự" : "Nhập mật khẩu"} autoComplete={isRegister ? "new-password" : "current-password"} minLength={isRegister ? 8 : undefined} maxLength={128} required disabled={isRegister && (!config.registration_enabled || submitting)} />
+          <div className="auth-label-row">
+            <label htmlFor="auth-password">Mật khẩu</label>
+            {!isRegister && <Link to="/forgot-password" className="auth-forgot">Quên mật khẩu?</Link>}
+          </div>
+          <div className="password-input-wrap">
+            <input id="auth-password" name="password" value={values.password} onChange={update} type={passwordVisible ? "text" : "password"} placeholder={isRegister ? "Tối thiểu 8 ký tự" : "Nhập mật khẩu"} autoComplete={isRegister ? "new-password" : "current-password"} minLength={isRegister ? 8 : undefined} maxLength={128} required disabled={isRegister && (!config.registration_enabled || submitting)} />
+            <PasswordVisibilityButton
+              visible={passwordVisible}
+              inputId="auth-password"
+              onToggle={() => setPasswordVisible((visible) => !visible)}
+            />
+          </div>
           {isRegister && <>
             <label htmlFor="auth-password-confirm">Xác nhận mật khẩu</label>
             <input id="auth-password-confirm" name="password_confirm" value={values.password_confirm} onChange={update} type="password" placeholder="Nhập lại mật khẩu" autoComplete="new-password" minLength={8} maxLength={128} required disabled={!config.registration_enabled || submitting} />
             <label className="register-terms">
               <input name="terms" type="checkbox" checked={values.terms} onChange={update} required disabled={!config.registration_enabled || submitting} />
-              <span>Tôi đồng ý với điều khoản sử dụng và chính sách bảo mật.</span>
+              <span>Tôi đồng ý với <Link to="/terms" target="_blank">điều khoản sử dụng</Link> và <Link to="/privacy" target="_blank">chính sách bảo mật</Link>.</span>
             </label>
           </>}
           <button className="btn primary login-submit" type="submit" disabled={submitting || (isRegister && !config.registration_enabled)}>
@@ -213,71 +137,19 @@ export function Dashboard() {
     { href: "/image", icon: "🎨", title: "Tạo hình ảnh", description: "Tạo hình ảnh từ prompt." },
     { href: "/video", icon: "🎬", title: "Tạo video", description: "Tạo video bằng AI." },
     { href: "/website", icon: "🌐", title: "Tạo website", description: "Tự động xây dựng website." },
+    { href: "/library", icon: "🗂", title: "Thư viện", description: "Xem lại và tải về các tác phẩm đã tạo." },
+    { href: "/sites", icon: "🚀", title: "Website của tôi", description: "Chỉnh sửa, xuất bản và tải về website đã lưu." },
+    { href: "/billing", icon: "◈", title: "Credit & thanh toán", description: "Xem số dư, mua thêm credit và lịch sử giao dịch." },
   ];
   return (
     <section className="dashboard">
-      <h1>Dashboard</h1>
-      <p>Chào mừng bạn đến với WebAiAuto.</p>
+      <h1>Trang chủ</h1>
+      <p>Chào mừng bạn đến với C9Studio.</p>
       <div className="tool-grid">
         {tools.map((tool) => <Link key={tool.href} to={tool.href} className="tool-card">
           <div className="tool-icon">{tool.icon}</div><h2>{tool.title}</h2><p>{tool.description}</p>
         </Link>)}
       </div>
-    </section>
-  );
-}
-
-export function AdminDashboard() {
-  const [userCount, setUserCount] = useState(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    api("/api/admin/summary").then((summary) => setUserCount(summary.user_count)).catch((requestError) => setError(requestError.message));
-  }, []);
-
-  return (
-    <section className="dashboard admin-page">
-      <div className="admin-page-heading">
-        <div><span className="admin-eyebrow">ADMINISTRATION</span><h1>Khu vực quản trị</h1><p>Quản lý và theo dõi hệ thống tại đây.</p></div>
-        <span className="admin-status"><span /> Đang hoạt động</span>
-      </div>
-      {error && <p className="login-error" role="alert">{error}</p>}
-      <div className="tool-grid admin-grid">
-        <Link to="/admin/users" className="tool-card">
-          <div className="admin-card-icon" aria-hidden="true">♙</div>
-          <span className="admin-card-label">TÀI KHOẢN</span><h2>Người dùng</h2>
-          <p>Quản lý danh sách và vai trò người dùng.</p>
-          <strong className="admin-card-metric">{userCount ?? "…"} <span>tài khoản</span></strong>
-          <span className="admin-card-link">Xem danh sách <span aria-hidden="true">→</span></span>
-        </Link>
-      </div>
-    </section>
-  );
-}
-
-export function AdminUsers() {
-  const [users, setUsers] = useState(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    api("/api/admin/users").then(setUsers).catch((requestError) => setError(requestError.message));
-  }, []);
-
-  return (
-    <section className="dashboard admin-page">
-      <div className="admin-page-heading">
-        <div><span className="admin-eyebrow">ADMINISTRATION / USERS</span><h1>Quản lý người dùng</h1><p>Xem tài khoản và vai trò trong hệ thống.</p></div>
-        <Link className="admin-back-link" to="/admin"><span aria-hidden="true">←</span> Trang quản trị</Link>
-      </div>
-      {error && <p className="login-error" role="alert">{error}</p>}
-      {users === null && !error ? <p>Đang tải danh sách người dùng...</p> : (
-        <div className="tool-grid admin-users-grid">
-          {users?.map((user) => <article key={user.id} className="tool-card admin-user-card">
-            <div className="admin-user-avatar" aria-hidden="true">{user.full_name?.slice(0, 1) || user.email.slice(0, 1)}</div>
-            <div className="admin-user-info"><h2>{user.full_name || "Chưa cập nhật"}</h2><p>{user.email}</p></div>
-            <span className={`admin-role-badge${user.role === "admin" ? " is-admin" : ""}`}>{user.role}</span>
-          </article>)}
-          {users?.length === 0 && <p>Chưa có người dùng nào.</p>}
-        </div>
-      )}
     </section>
   );
 }
@@ -312,7 +184,7 @@ export function ContactPage() {
       <div className="contact-heading">
         <span className="contact-eyebrow">KẾT NỐI VỚI CHÚNG TÔI</span>
         <h1>Bạn cần hỗ trợ?</h1>
-        <p>Gửi lời nhắn cho đội ngũ WebAiAuto. Chúng tôi luôn sẵn sàng lắng nghe ý kiến của bạn.</p>
+        <p>Gửi lời nhắn cho đội ngũ C9Studio. Chúng tôi luôn sẵn sàng lắng nghe ý kiến của bạn.</p>
       </div>
       <div className="contact-layout">
         <aside className="contact-aside">

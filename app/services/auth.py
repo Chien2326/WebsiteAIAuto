@@ -1,8 +1,12 @@
 from dataclasses import dataclass
+import hashlib
+import hmac
+import unicodedata
 
 import anyio
 from psycopg_pool import ConnectionPool
 
+from app.core import config
 from app.core.config import DEMO_AUTH_ENABLED
 from app.core.security import hash_password, verify_password, verify_stored_password
 from app.models.user import User
@@ -71,7 +75,8 @@ async def authenticate_user(
             row = connection.execute(
                 """
                 SELECT u.id::text, u.email, u.full_name, r.code,
-                       u.password_hash, u.is_active, u.credits_balance
+                       u.password_hash, u.is_active, u.credits_balance,
+                       u.email_verified_at IS NOT NULL, u.session_version
                 FROM users AS u
                 JOIN roles AS r ON r.id = u.role_id
                 WHERE lower(u.email) = lower(%s) AND u.deleted_at IS NULL
@@ -79,7 +84,8 @@ async def authenticate_user(
                 (email.strip(),),
             ).fetchone()
 
-        if row is None:
+        if row is None or row[4] is None:
+            # Unknown email, or an account without a password.
             # Spend the same hashing time as a real check so response timing
             # does not reveal which email addresses are registered.
             verify_password(password, _TIMING_SALT, _TIMING_HASH)
@@ -104,6 +110,8 @@ async def authenticate_user(
         role=row[3],
         is_active=row[5],
         credits_balance=row[6],
+        email_verified=row[7],
+        session_version=row[8],
     )
 
 
@@ -125,7 +133,7 @@ async def get_user_by_id(
             return connection.execute(
                 """
                 SELECT u.id::text, u.email, u.full_name, r.code, u.is_active,
-                       u.credits_balance
+                       u.credits_balance, u.email_verified_at IS NOT NULL, u.session_version
                 FROM users AS u
                 JOIN roles AS r ON r.id = u.role_id
                 WHERE u.id = %s::uuid AND u.deleted_at IS NULL
@@ -145,6 +153,8 @@ async def get_user_by_id(
         role=row[3],
         is_active=row[4],
         credits_balance=row[5],
+        email_verified=row[6],
+        session_version=row[7],
     )
 
 
@@ -154,16 +164,29 @@ async def create_user(
     password: str,
     pool: ConnectionPool,
 ) -> User | None:
+    email_digest = hmac.new(
+        config.SIGNUP_CREDIT_HMAC_SECRET.encode("utf-8"),
+        unicodedata.normalize("NFC", email.strip()).casefold().encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+
     def insert_user():
         with pool.connection() as connection:
+            claim = connection.execute(
+                """INSERT INTO signup_credit_claims(email_digest)
+                   VALUES (%s) ON CONFLICT (email_digest) DO NOTHING
+                   RETURNING email_digest""",
+                (email_digest,),
+            ).fetchone()
+            initial_credits = 10 if claim is not None else 0
             return connection.execute(
                 """
-                INSERT INTO users (email, full_name, password_hash)
-                VALUES (%s, %s, %s)
+                INSERT INTO users (email, full_name, password_hash, credits_balance, last_login_at)
+                VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
                 ON CONFLICT (lower(email)) DO NOTHING
                 RETURNING id::text, email, full_name, credits_balance
                 """,
-                (email, full_name, hash_password(password)),
+                (email, full_name, hash_password(password), initial_credits),
             ).fetchone()
 
     row = await anyio.to_thread.run_sync(insert_user)
@@ -177,6 +200,7 @@ async def create_user(
         full_name=row[2] or "",
         role="user",
         credits_balance=row[3],
+        email_verified=False,
     )
 
 

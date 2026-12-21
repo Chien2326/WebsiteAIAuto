@@ -1,14 +1,22 @@
 import logging
 
+import anyio
+
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from psycopg import Error as PsycopgError
 from psycopg_pool import PoolTimeout
 
-from app.core.config import DATABASE_URL, DEMO_AUTH_ENABLED
+from app.core.ai_models import public_ai_models
+from app.core.config import (
+    DATABASE_URL,
+    DEMO_AUTH_ENABLED,
+    REQUIRE_EMAIL_VERIFICATION,
+)
 from app.core.credits import public_credit_prices
-from app.core.dependencies import get_session_user
+from app.api.account import send_verification
+from app.core.dependencies import get_session_user, start_session
 from app.core.rate_limit import (
     client_ip,
     enforce,
@@ -18,6 +26,7 @@ from app.core.rate_limit import (
     too_many_requests,
 )
 from app.database.connection import get_connection_pool
+from app.services import model_settings
 from app.models.user import User
 from app.services.auth import authenticate_user, create_user
 
@@ -47,15 +56,25 @@ def _serialize_user(user: User) -> dict[str, str | bool | int | None]:
         "role": user.role,
         "is_active": user.is_active,
         "credits_balance": user.credits_balance,
+        "email_verified": user.email_verified,
     }
 
 
 @router.get("/config")
-async def public_config() -> dict[str, object]:
+async def public_config(request: Request) -> dict[str, object]:
+    enabled_models = None
+    pool = get_connection_pool(request)
+    if pool is not None:
+        try:
+            enabled_models = await anyio.to_thread.run_sync(model_settings.all_model_states, pool)
+        except (PsycopgError, PoolTimeout):
+            logger.exception("Could not load public video model settings")
     return {
         "registration_enabled": DATABASE_URL is not None,
         "show_demo_accounts": DEMO_AUTH_ENABLED and DATABASE_URL is None,
         "credit_prices": public_credit_prices(),
+        "models": public_ai_models(enabled_models),
+        "require_email_verification": REQUIRE_EMAIL_VERIFICATION,
     }
 
 
@@ -88,8 +107,7 @@ async def login(payload: LoginPayload, request: Request) -> dict[str, str | bool
             detail="Email hoặc mật khẩu không đúng.",
         )
 
-    request.session.clear()
-    request.session["user_id"] = user.id
+    start_session(request, user)
     return _serialize_user(user)
 
 
@@ -161,8 +179,8 @@ async def register(payload: RegisterPayload, request: Request) -> dict[str, str 
             detail="Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng email khác.",
         )
 
-    request.session.clear()
-    request.session["user_id"] = user.id
+    start_session(request, user)
+    await send_verification(pool, user.id)
     return _serialize_user(user)
 
 

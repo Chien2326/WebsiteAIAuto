@@ -1,0 +1,64 @@
+# Local production-like stack:  docker compose up --build
+# Set SESSION_SECRET (and payment/AI keys) in a .env file next to this one.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: webaiauto
+      POSTGRES_USER: webai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-webai-local-password}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U webai -d webaiauto"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://webai:${POSTGRES_PASSWORD:-webai-local-password}@db:5432/webaiauto
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      # Plain HTTP on localhost; set to true behind HTTPS.
+      SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
+      DEMO_AUTH_ENABLED: "false"
+      PAYMENT_MOCK_ENABLED: "false"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      POLLINATIONS_API_KEY: ${POLLINATIONS_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_API_KEY: ${AGNES_API_KEY:-}
+      AGNES_API_BASE_URL: ${AGNES_API_BASE_URL:-https://apihub.agnes-ai.com/v1}
+      KIE_API_KEY: ${KIE_API_KEY:-}
+      KIE_API_BASE_URL: ${KIE_API_BASE_URL:-https://api.kie.ai}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_API_BASE_URL: ${GROQ_API_BASE_URL:-https://api.groq.com/openai/v1}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      MOMO_PARTNER_CODE: ${MOMO_PARTNER_CODE:-}
+      MOMO_ACCESS_KEY: ${MOMO_ACCESS_KEY:-}
+      MOMO_SECRET_KEY: ${MOMO_SECRET_KEY:-}
+      PAYOS_CLIENT_ID: ${PAYOS_CLIENT_ID:-}
+      PAYOS_API_KEY: ${PAYOS_API_KEY:-}
+      PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env (required in production)}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      EMAIL_FROM: ${EMAIL_FROM:?Set EMAIL_FROM in .env}
+    volumes:
+      - storage:/app/storage
+
+volumes:
+  db-data:
+  storage:

@@ -1,0 +1,225 @@
+QUY TRÌNH HOẠT ĐỘNG CỦA WEBAI AUTO
+====================================
+
+1. CÁCH KHỞI ĐỘNG DỰ ÁN
+
+Mo hinh phat trien:
+1. Frontend React/Vite chay tai http://localhost:5173.
+2. Backend FastAPI chay tai http://localhost:8000.
+3. Vite nhan cac duong dan bat dau bang /api va proxy sang backend FastAPI.
+4. Lenh chay frontend: cd frontend -> npm run dev.
+5. Lenh chay backend: uvicorn app.main:app --reload --host 0.0.0.0 --port 8000.
+
+Mo hinh Docker hoac production:
+1. Docker Compose khoi dong hai service: db (PostgreSQL 16) va app (FastAPI).
+2. Dockerfile build frontend React truoc bang npm ci va npm run build.
+3. Dist React sau build duoc dat trong frontend/dist.
+4. Dockerfile sau do cai Python 3.13, coppy app, migrations va frontend/dist.
+5. Uvicorn khoi dong app.main:app tren cong 8000.
+6. Lenh khuyen nghi: docker compose up --build.
+
+Thu tu khoi dong backend trong app/main.py:
+1. Nap cac router, ket noi PostgreSQL, dich vu AI, thanh toan, mail va migration.
+2. Tao FastAPI app va SessionMiddleware de luu thong tin dang nhap trong cookie session.
+3. Khi lifespan bat dau, tao ConnectionPool den PostgreSQL.
+4. Neu AUTO_MIGRATE=true, chay migrations theo thu tu o thu muc migrations.
+5. Mo pool va bat task phuc hoi cac generation bi treo de hoan lai credit.
+6. Dang ky cac endpoint /api.
+7. Mount thu muc frontend/dist/assets.
+8. Router frontend cua app/routers/pages.py duoc dang ky cuoi cung de tra SPA React.
+
+2. THU TU FILE MOI NGUOI MO WEB
+
+Trinh duyet truy cap / hoac mot URL canh:
+1. app/main.py nhan request.
+2. Middleware SessionMiddleware doc cookie session va middleware security them header bao mat.
+3. app.mount("/assets", ...) phuc vu file CSS/JS build neu request chinh la asset.
+4. app/routers/pages.py tra frontend/dist/index.html cho trang SPA.
+5. Trinh duyet doc frontend/index.html khi phat trien hoac frontend/dist/index.html sau build.
+6. The div id="root" la noi React se render giao dien.
+7. Browser tai frontend/src/main.jsx.
+8. main.jsx import static/css/style.css va tao React root tren #root.
+9. main.jsx boc ung dung trong BrowserRouter de doc URL tren trinh duyet.
+10. BrowserRouter render frontend/src/App.jsx.
+11. AuthProvider trong App.jsx goi dong thoi:
+   - GET /api/auth/me de lay thong tin user dang dang nhap.
+   - GET /api/config de lay cau hinh cong khai, goi y dang ky, gia credit.
+12. AppRoutes cho biet trang hien tai va chon route tuong ung.
+13. Layout ve header, menu theo trang thai da dang nhap/chua dang nhap, footer va cua thong bao xac thuc email.
+
+3. LUONG XAC THUC
+
+Khi vao trang /login:
+1. App.jsx chon AuthPage trong frontend/src/pages.jsx voi mode="login".
+2. Goi LoginPayload duoc gui den POST /api/auth/login.
+3. app/api/auth.py kiem tra gioi han dang nhap theo IP va email.
+4. app/services/auth.py truy van PostgreSQL, kiem tra tai khoan va mat khau.
+5. Neu thanh cong, app/core/dependencies.py tao session voi user_id va session_version.
+6. SessionMiddleware luu session vao cookie.
+7. Frontend cap nhat user trong AuthProvider va dieu huong den trang yeu cau truoc do hoac /dashboard.
+
+Khi vao trang /register:
+1. pages.jsx hien form dang ky.
+2. Frontend gui POST /api/auth/register.
+3. app/api/auth.py kiem tra dieu khoan, mat khau khop, dinh dang email va gioi han dang ky.
+4. app/services/auth.py tao user va hash mat khau trong PostgreSQL.
+5. Backend tao session cho user va gui email xac thuc neu can.
+6. AuthProvider cap nhat user va component RequireUser cho phep vao cac trang can dang nhap.
+
+Khi vao cac trang can dang nhap:
+1. RequireUser trong App.jsx doc user va loading tu AuthContext.
+2. Neu phien van chua tai xong thi hien "Dang tai".
+3. Neu khong co user thi dieu huong sang /login va luu URL cu trong state.
+4. Neu can role admin ma user khong phai admin thi dieu huong ve /dashboard.
+5. API dang sau cac trang dung dependecies trong app/core/dependencies.py de kiem tra session va verify email.
+
+Khi dang xuat:
+1. Layout goi logout trong AuthProvider.
+2. POST /api/auth/logout chay.
+3. app/api/auth.py xoa request.session.
+4. Frontend dat user ve null va dieu huong ve trang chu.
+
+4. LUONG DIEU HUONG REACT
+
+App.jsx dinh nghia cac route chinh:
+- /                      -> HomePage
+- /pricing               -> PricingPage
+- /login, /register      -> trang dang nhap, dang ky
+- /dashboard             -> Dashboard
+- /image                 -> ImageGenerator
+- /video                 -> VideoGenerator
+- /website               -> WebsiteBuilder
+- /library               -> LibraryPage
+- /sites                 -> danh sach website da luu
+- /account               -> tai khoan va doi mat khau
+- /billing               -> mua va lich su credit
+- /admin...              -> cac trang quan tri
+- /news, /news/:slug     -> danh sach va chi tiet tin tuc
+- /about, /faq, /terms, /privacy, /contact -> cac trang noi dung cong khai
+- /verify-email, /forgot-password, /reset-password -> quy trinh email
+- URL khong hop le      -> trang 404 nho kem nut ve trang chu
+
+5. LUONG TAO HINH ANH
+
+1. User mo /image, frontend render ImageGenerator trong frontend/src/generators.jsx.
+2. User nhap prompt, style, ty le va so luong anh.
+3. Frontend goi useGenerationJob trong frontend/src/jobs.js.
+4. jobs.js gui POST /api/image/generate voi JSON.
+5. app/api/image_gen.py xac thuc du lieu bang Pydantic va goi start_generation_or_http_error.
+6. app/api/generation_common.py ap dung gioi han yeu cau, sau do goi app/services/generations.py.
+7. generations.py kiem tra credit, gioi han job dang chay va bat dau giao dich database.
+8. Server tru credit, tao dong ai_generations trang thai queued va ghi credit_transactions trong mot transaction.
+9. tasks.py tao task nen, status duoc dua thanh processing.
+10. app/services/ai_image.py goi Pollinations voi model va tham so prompt/style/ty le/so luong.
+11. Job luu anh vao thu muc storage va luu metadata asset vao PostgreSQL.
+12. Neu mot so anh loi, credit cua anh khong tao thanh cong se duoc hoan lai.
+13. Neu thanh cong, trang thai generation la completed.
+14. Neu loi, trang thai generation la failed va credit bi hoan lai.
+15. Frontend poll GET /api/generations/{id} moi 2 giay.
+16. ID job duoc luu trong sessionStorage de tai tiep trang thai neu user roi trang.
+17. Khi completed, frontend hien anh va cho phep tai anh; ket qua xuat hien trong /library.
+
+6. LUONG TAO VIDEO
+
+1. User mo /video va nhap prompt, style, ty le va duration 5/10 giay.
+2. frontend/src/generators.jsx gui POST /api/video/generate.
+3. app/api/video_gen.py xac nhan payload va goi chung generation pipeline.
+4. Server tru credit, tao ai_generations va task nen.
+5. app/services/ai_video.py goi Pollinations/Veo de tao video.mp4.
+6. Frontend jobs.js poll GET /api/generations/{id} moi 4 giay.
+7. Khi hoan tat, asset duoc phuc vu qua endpoint /api/generations/{id}/assets/{asset_id}.
+8. Frontend hien video, cho tai video va luu ket qua vao thu vien.
+
+7. LUONG TAO WEBSITE
+
+1. User mo /website va mo ta website can tao.
+2. frontend/src/website-builder.jsx chon website_type, palette, language va co tao anh hero hay khong.
+3. Frontend gui POST /api/website/generate.
+4. app/api/website_gen.py goi app/services/ai_website.py de Pollinations tao noi dung web.
+5. He thong tao website.json chua spec va theme.
+6. Neu co anh hero, app/services/ai_image.py tao anh 16:9 va them vao assets.
+7. Job thanh cong luu JSON va anh vao storage/PostgreSQL.
+8. User mo /library hoac /sites de xem va mo website.
+9. WebsiteBuilder tai lai website.json, cho phep sua tung section va lua chon anh tu thu vien.
+10. app/api/sites.py luu website vao database va tao slug cong khai.
+11. app/services/site_builder.py render HTML tu spec va theme.
+12. Website cong khai co the truy cap qua router public trong app/api/sites.py.
+
+8. THU VIEN VA MANA GEMENT KET QUAT
+
+1. LibraryPage trong frontend/src/library.jsx goi GET /api/generations?type=...&limit=... .
+2. app/api/generations.py truy van lich su cua dung user trong PostgreSQL.
+3. Danh sach co the loc theo image, video hoac website.
+4. Chi tiet generation dung GET /api/generations/{generation_id}.
+5. Asset dung GET /api/generations/{generation_id}/assets/{asset_id}.
+6. Xoa generation dung DELETE /api/generations/{generation_id}.
+7. Backend khong cho xoa job dang queued/processing.
+8. Nut "Tao lai" gui lai prompt va settings sang cac trang tao noi dung tuong ung.
+
+9. LUONG CREDIT VA THANH TOAN
+
+1. Ma credit va gia quy dinh trong app/core/credits.py.
+2. Khi gui yeu cau tao AI, server reserve credit truoc va ghi credit_transactions.
+3. generation thanh cong hoac hoan mot phan credit thi frontend cap nhat so credit hien tai.
+4. generation that bai hoac bi giat doan thi server hoan lai toan bo/phan credit lien quan.
+5. BillingPage trong frontend/src/billing.jsx goi API trong app/api/payments.py.
+6. Backend ho tro VNPay, MoMo, PayOS hoac payment mock trong moi truong development.
+7. Sau khi cong thanh toan tra ve, payment callback kiem tra/chot giao dich va cong credit.
+
+10. LINH VUC ADMIN
+
+1. app/routers/admin.py va frontend/src/admin.jsx cung cap trang quan tri.
+2. Route /admin va cac route /admin/* yeu cau RequireUser admin ben React.
+3. API admin dung require_admin trong app/core/dependencies.py.
+4. Admin co the xem thong ke, quan ly user, payment, contact va bai post.
+5. app/services/admin.py xu ly truy van va thao tac du lieu voi PostgreSQL.
+
+11. HE DIEU HANH KHI SERVER NGAT GIUA CHUNG
+
+1. ai_generations luu status, cost va prompt trong PostgreSQL, vi vay database la nguon su that.
+2. Job co the nam o queued hoac processing neu process bi dung dot ngot.
+3. Khi khoi dong lai, task recover_stale_generations chay moi 5 phut.
+4. Job bi treo qua gioi han thoi gian se thanh failed.
+5. Credit cua job bi hoan lai mot lan nhờ idempotency_key trong credit_transactions.
+6. shutdown_jobs trong luc server tat mark job dang chay thanh failed va hoan credit.
+
+12. CAC FILE CAN NHO KHI DOC HOAC SUA DU AN
+
+Frontend:
+- frontend/index.html: HTML goc va the #root.
+- frontend/src/main.jsx: diem vao React.
+- frontend/src/App.jsx: auth provider, layout va dinh nghia route.
+- frontend/src/api.js: ham fetch chung, xu ly loi va download.
+- frontend/src/jobs.js: polling va khoi phuc generation job.
+- frontend/src/pages.jsx: trang chu, dashboard, login, register va contact.
+- frontend/src/generators.jsx: giao dien tao anh/video.
+- frontend/src/website-builder.jsx: tao va sua website.
+- frontend/src/library.jsx: hien lich su generation.
+- frontend/src/billing.jsx: trang mua credit.
+- frontend/src/account.jsx: thong tin tai khoan va xac thuc email.
+- frontend/src/admin.jsx: giao dien quan tri.
+- static/css/style.css: CSS chung cua toan ung dung.
+
+Backend:
+- app/main.py: khoi tao app, middleware, lifespan, pool va mount router.
+- app/routers/pages.py: tra index.html va xu ly URL khong tim thay API.
+- app/core/dependencies.py: lay user tu session, kiem tra role/admin/db/API key.
+- app/core/config.py: doc bien moi truong va cau hinh production.
+- app/api/auth.py: login, logout, register va /api/auth/me.
+- app/api/generation_common.py: pipeline chung kiem tra credit va khoi tao job.
+- app/api/generations.py: lich su, chi tiet, asset va xoa generation.
+- app/api/image_gen.py: endpoint tao anh.
+- app/api/video_gen.py: endpoint tao video.
+- app/api/website_gen.py: endpoint tao website.
+- app/services/generations.py: reservation credit, task nen, hoan credit va luu asset.
+- app/services/ai_image.py, ai_video.py, ai_website.py: lap trinh goi provider AI.
+- app/services/auth.py: dang ky, dang nhap va truy van user.
+- app/database/connection.py: tao PostgreSQL pool.
+- app/migrate.py: chay migrations co version.
+- migrations/*.sql: cau truc database va migration.
+
+Tom tat mot request React:
+Trinh duyet -> frontend/src/main.jsx -> App.jsx -> route/component React
+-> api.js fetch /api/... -> app/main.py -> router app/api/*
+-> dependencies.py/doc session -> services/* -> PostgreSQL hoac Pollinations
+-> JSON/asset tro ve -> jobs.js hoac component React -> render giao dien.

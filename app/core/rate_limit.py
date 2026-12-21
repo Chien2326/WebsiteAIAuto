@@ -97,6 +97,7 @@ login_failure_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
 register_limiter = RateLimiter(limit=5, window_seconds=60 * 60)
 contact_limiter = RateLimiter(limit=5, window_seconds=10 * 60)
 generation_limiter = RateLimiter(limit=20, window_seconds=10 * 60)
+chat_limiter = RateLimiter(limit=12, window_seconds=10 * 60)
 
 ALL_LIMITERS = (
     login_ip_limiter,
@@ -104,4 +105,5 @@ ALL_LIMITERS = (
     register_limiter,
     contact_limiter,
     generation_limiter,
+    chat_limiter,
 )

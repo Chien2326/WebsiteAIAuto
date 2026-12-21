@@ -1,7 +1,7 @@
--- WebAiAuto database schema (v2)
+-- C9Studio database schema (v2)
 -- Target: PostgreSQL 13+
--- Run once against a new, empty database. This is an initial schema, not a
--- migration for a database created with an earlier version of this file.
+-- Applied by `python -m app.migrate` inside one transaction. Do not edit an
+-- applied migration; add a new numbered file instead.
 --
 -- Keep provider API keys and other secrets in environment variables or a
 -- secrets manager. Do not store them in ai_models.config.
@@ -22,7 +22,6 @@
 --
 -- Run SELECT * FROM v_credit_balance_mismatch periodically; it must be empty.
 
-BEGIN;
 
 -- 1. Access-control roles. Subscription plans are stored separately below.
 CREATE TABLE roles (
@@ -575,5 +574,3 @@ VALUES (
     10
 )
 ON CONFLICT (code) DO NOTHING;
-
-COMMIT;

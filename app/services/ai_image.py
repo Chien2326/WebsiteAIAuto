@@ -1,101 +1,75 @@
 import asyncio
-import base64
-import json
 import random
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from dataclasses import dataclass
 
 from app.core.config import POLLINATIONS_IMAGE_MODEL
+from app.services import cloudflare_ai, gemini, kie_image, pollinations
 from app.services.ai_errors import AIProviderError
 
 MODEL = POLLINATIONS_IMAGE_MODEL
-IMAGE_URL = "https://gen.pollinations.ai/image"
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
+TIMEOUT_SECONDS = 120
 STYLE_DESCRIPTIONS = {
     "Điện ảnh": "cinematic composition and lighting",
     "Minh họa": "artistic illustration",
     "Tả thực": "photorealistic",
     "3D": "a detailed 3D render",
 }
-ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
+EXTENSION_BY_TYPE = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+}
 
 
-class ImageGenerationError(AIProviderError):
-    pass
+@dataclass(frozen=True)
+class GeneratedImage:
+    content_type: str
+    content: bytes
+
+    @property
+    def extension(self) -> str:
+        return EXTENSION_BY_TYPE[self.content_type]
 
 
-def _generate_one(prompt: str, style: str, aspect_ratio: str, api_key: str) -> dict[str, str]:
-    request_prompt = (
-        f"{prompt}\n\nStyle: {STYLE_DESCRIPTIONS[style]}. "
-        "Generate one image."
-    )
-    query = urlencode({
-        "model": MODEL,
-        "aspectRatio": aspect_ratio,
-        "seed": random.SystemRandom().randint(0, 2**31 - 1),
-    })
-    request = Request(
-        f"{IMAGE_URL}/{quote(request_prompt, safe='')}?{query}",
-        headers={
-            "Authorization": f"Bearer {api_key}",
-        },
-    )
-
-    try:
-        with urlopen(request, timeout=120) as response:
-            content_type = response.headers.get_content_type()
-            image_data = response.read(MAX_IMAGE_BYTES + 1)
-    except HTTPError as error:
-        try:
-            provider_error = json.loads(error.read(65536))
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            provider_error = None
-        message = provider_error.get("detail") if isinstance(provider_error, dict) else None
-        if not isinstance(message, str):
-            message = provider_error.get("message") if isinstance(provider_error, dict) else None
-        if error.code == 401:
-            detail = "Pollinations từ chối API key. Hãy kiểm tra POLLINATIONS_API_KEY."
-        elif error.code == 402:
-            detail = "Tài khoản Pollinations không đủ Pollen hoặc API key đã hết ngân sách."
-        elif error.code == 403:
-            detail = "API key Pollinations không có quyền truy cập model đã chọn."
-        elif error.code == 429:
-            detail = "Pollinations đang giới hạn yêu cầu. Vui lòng thử lại sau."
-        elif error.code == 400:
-            detail = "Pollinations không chấp nhận yêu cầu tạo ảnh này."
-        else:
-            detail = "Không thể tạo ảnh với Pollinations lúc này."
-        if isinstance(message, str) and message.strip():
-            detail = f"{detail} Chi tiết: {message.strip()[:500]}"
-        raise ImageGenerationError(
-            error.code if error.code in {400, 401, 402, 403, 429} else 502,
-            detail,
-        ) from error
-    except TimeoutError as error:
-        raise ImageGenerationError(
-            504,
-            "Pollinations phản hồi quá lâu. Vui lòng thử lại.",
-        ) from error
-    except URLError as error:
-        raise ImageGenerationError(
-            502,
-            "Không thể kết nối Pollinations. Vui lòng thử lại sau.",
-        ) from error
-
-    if content_type not in ALLOWED_IMAGE_TYPES:
-        raise ImageGenerationError(
-            502,
-            "Pollinations không trả về định dạng ảnh được hỗ trợ.",
+async def generate_image(
+    prompt: str,
+    style: str,
+    aspect_ratio: str,
+    api_key: str,
+    model: str = MODEL,
+    provider: str = "pollinations",
+) -> GeneratedImage:
+    request_prompt = f"{prompt}\n\nStyle: {STYLE_DESCRIPTIONS[style]}. Generate one image."
+    if provider == "kie":
+        content_type, content = await kie_image.generate(request_prompt, aspect_ratio, api_key)
+    elif provider == "cloudflare":
+        content_type, content = await cloudflare_ai.generate_image(request_prompt, aspect_ratio, model, api_key)
+    elif provider == "gemini":
+        content_type, content = await gemini.generate_image_media(
+            request_prompt,
+            aspect_ratio,
+            model,
+            api_key,
+            timeout_seconds=TIMEOUT_SECONDS,
+            max_bytes=MAX_IMAGE_BYTES,
+            allowed_types=set(EXTENSION_BY_TYPE),
         )
-    if len(image_data) > MAX_IMAGE_BYTES:
-        raise ImageGenerationError(502, "Ảnh Pollinations trả về vượt quá giới hạn kích thước.")
-    if not image_data:
-        raise ImageGenerationError(502, "Pollinations trả về ảnh rỗng.")
-    return {
-        "mime_type": content_type,
-        "data": base64.b64encode(image_data).decode("ascii"),
-    }
+    else:
+        content_type, content = await pollinations.fetch_media(
+            pollinations.prompt_path("image", request_prompt),
+            {
+                "model": model,
+                "aspectRatio": aspect_ratio,
+                "seed": random.SystemRandom().randint(0, 2**31 - 1),
+            },
+            api_key,
+            action="tạo ảnh",
+            timeout_seconds=TIMEOUT_SECONDS,
+            max_bytes=MAX_IMAGE_BYTES,
+            allowed_types=set(EXTENSION_BY_TYPE),
+        )
+    return GeneratedImage(content_type, content)
 
 
 async def generate_images(
@@ -104,7 +78,9 @@ async def generate_images(
     aspect_ratio: str,
     quantity: int,
     api_key: str,
-) -> tuple[list[dict[str, str]], list[ImageGenerationError]]:
+    model: str = MODEL,
+    provider: str = "pollinations",
+) -> tuple[list[GeneratedImage], list[AIProviderError]]:
     """Generate images concurrently. Returns (successful images, provider errors).
 
     Unexpected exceptions are re-raised; provider failures for individual images
@@ -112,15 +88,15 @@ async def generate_images(
     """
     results = await asyncio.gather(
         *(
-            asyncio.to_thread(_generate_one, prompt, style, aspect_ratio, api_key)
+            generate_image(prompt, style, aspect_ratio, api_key, model=model, provider=provider)
             for _ in range(quantity)
         ),
         return_exceptions=True,
     )
-    images: list[dict[str, str]] = []
-    errors: list[ImageGenerationError] = []
+    images: list[GeneratedImage] = []
+    errors: list[AIProviderError] = []
     for result in results:
-        if isinstance(result, ImageGenerationError):
+        if isinstance(result, AIProviderError):
             errors.append(result)
         elif isinstance(result, BaseException):
             raise result
