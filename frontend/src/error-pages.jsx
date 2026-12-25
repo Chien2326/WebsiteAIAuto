@@ -1,5 +1,6 @@
 import { Component, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "./auth-context.js";
 
 const ERROR_PAGE_DATA = {
   401: {
@@ -33,7 +34,10 @@ const ERROR_PAGE_DATA = {
 };
 
 export function ErrorPage({ status = 500 }) {
+  const auth = useAuth();
+  const user = auth?.user;
   const data = ERROR_PAGE_DATA[status] || ERROR_PAGE_DATA[500];
+  const target = data.to === "/" && user ? "/dashboard" : data.to;
   return <main className="error-page">
     <section className="error-page-card">
       <span className="error-page-code" aria-hidden="true">{status}</span>
@@ -42,7 +46,7 @@ export function ErrorPage({ status = 500 }) {
       <p>{data.description}</p>
       {data.retry
         ? <button type="button" className="btn primary" onClick={() => window.location.reload()}>{data.action}</button>
-        : <Link className="btn primary" to={data.to}>{data.action}</Link>}
+        : <Link className="btn primary" to={target}>{data.action}</Link>}
     </section>
   </main>;
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, downloadFile } from "./api.js";
 import { useAuth } from "./auth-context.js";
+import { useTitle } from "./content.jsx";
 import { JobProgress, PromptChips, usePrefill, useToast } from "./generators.jsx";
 import { useGenerationJob } from "./jobs.js";
 import { ModelPicker, useModelSelection } from "./model-picker.jsx";
@@ -571,8 +572,10 @@ export function WebsiteBuilder() {
               </small>
             </summary>
             <div className="website-options-content">
-              <div className="field-heading"><span className="field-label">Model</span></div>
-              <ModelPicker kind="website" value={model} onChange={setModel} disabled={busy} />
+              <div className="website-model-row">
+                <span className="field-label">Model</span>
+                <ModelPicker kind="website" value={model} onChange={setModel} disabled={busy} />
+              </div>
               <div className="website-style-row">
                 <div><span className="field-label">Bảng màu</span>
                   <div className="website-palette-options" role="group" aria-label="Chọn bảng màu">
@@ -659,6 +662,7 @@ export function WebsiteBuilder() {
 }
 
 export function SitesPage() {
+  useTitle("Website của tôi");
   const [sites, setSites] = useState(null);
   const [maxSites, setMaxSites] = useState(10);
   const [error, setError] = useState("");
@@ -721,7 +725,9 @@ export function SitesPage() {
             </div>
             <p className="library-prompt"><strong>{site.name}</strong></p>
             <p className="library-details">
-              {published ? <a href={site.public_path} target="_blank" rel="noreferrer">{window.location.host}{site.public_path} ↗</a> : `${window.location.host}${site.public_path}`}
+              {published
+                ? <a className="site-card-link" href={site.public_path} target="_blank" rel="noreferrer"><span>{window.location.host}{site.public_path}</span><span className="site-card-arrow" aria-hidden="true">↗</span></a>
+                : `${window.location.host}${site.public_path}`}
             </p>
             <div className="library-actions">
               <Link className="library-action" to={`/website?site=${site.id}`}>✎ Chỉnh sửa</Link>

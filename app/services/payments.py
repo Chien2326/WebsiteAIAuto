@@ -323,7 +323,7 @@ def receipt_details(pool: ConnectionPool, gateway: str, reference: str) -> dict[
 
 
 def payment_reference(payment_id: str) -> str:
-    """The order id sent to VNPay/MoMo: the transaction UUID without dashes."""
+    """Transaction UUID without dashes, used as the reference for mock payments."""
     return payment_id.replace("-", "")
 
 

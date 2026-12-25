@@ -12,7 +12,7 @@
   - Ảnh: mặc định `tongyi-mai/z-image-turbo` (`POLLINATIONS_IMAGE_MODEL`).
   - Video: mặc định gửi prompt tới Agnes Video 2.5 Flash qua API; Agnes tạo tác vụ bất đồng bộ, backend poll đến khi hoàn tất và lưu MP4 vào thư viện. Khóa lưu ở `AGNES_API_KEY` trên backend.
   - Website: chat completions mặc định `openai/gpt-5.4-nano` (`POLLINATIONS_TEXT_MODEL`), sinh cấu trúc section có xác thực (`app/services/site_builder.py`), render static HTML/CSS không JS, xuất bản tại `/s/<slug>/` (tối đa 10 site/tài khoản).
-- **Thanh toán:** VNPay, MoMo, payOS (cấu hình trong `app/core/billing.py` & `.env`), hỗ trợ mock thanh toán ở môi trường dev (`PAYMENT_MOCK_ENABLED=true`).
+- **Thanh toán:** payOS (cấu hình trong `app/core/billing.py` & `.env`), hỗ trợ mock thanh toán ở môi trường dev (`PAYMENT_MOCK_ENABLED=true`).
 - **Deploy:** Hỗ trợ chạy local hoặc Docker (`docker compose up --build`), có CI tại `.github/workflows/ci.yml`.
 
 ## 3. Nghiệp vụ cốt lõi & Quy tắc bất biến

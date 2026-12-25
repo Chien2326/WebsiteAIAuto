@@ -5,7 +5,7 @@ from uuid import UUID
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from psycopg import Error as PsycopgError
 from psycopg_pool import PoolTimeout
 from pydantic import BaseModel
@@ -23,7 +23,7 @@ from app.services.mailer import send_in_background
 from app.services.payments import GatewayResult, PaymentOutcome
 
 VN_TZ = gateways.VN_TZ
-GATEWAY_LABELS = {"vnpay": "VNPay", "momo": "MoMo", "payos": "payOS", "mock": "Thanh toán thử"}
+GATEWAY_LABELS = {"payos": "payOS", "mock": "Thanh toán thử"}
 
 
 router = APIRouter(tags=["payments"])
@@ -36,7 +36,7 @@ DATABASE_UNAVAILABLE = "Không thể truy cập dữ liệu thanh toán lúc nà
 
 class CheckoutPayload(BaseModel):
     package_id: str
-    method: Literal["vnpay", "momo", "payos", "mock"]
+    method: Literal["payos", "mock"]
 
 
 class MockPayload(BaseModel):
@@ -201,20 +201,15 @@ def _result_page(payment_id: str | None) -> RedirectResponse:
 
 
 @router.get("/api/payments/return/{gateway}", include_in_schema=False)
-async def gateway_return(gateway: Literal["vnpay", "momo", "payos"], request: Request) -> RedirectResponse:
-    """Where the gateway sends the user back. Only finds the payment to show;
-    the order itself is updated by the server notification (or, for payOS, by
-    the status API when the result page loads)."""
+async def gateway_return(gateway: Literal["payos"], request: Request) -> RedirectResponse:
+    """Where payOS sends the user back. Only finds the payment to show;
+    the order itself is updated by the webhook or by the status API when the
+    result page loads."""
     params = dict(request.query_params)
     pool = get_connection_pool(request)
     if pool is None:
         return _result_page(None)
-    if gateway == "vnpay":
-        reference = params.get("vnp_TxnRef") if gateways.vnpay_verify(params) else None
-    elif gateway == "momo":
-        reference = params.get("orderId") if gateways.momo_verify(params) else None
-    else:
-        reference = params.get("orderCode")  # unsigned; only used to find the page
+    reference = params.get("orderCode")  # unsigned; only used to find the page
     if not reference:
         return _result_page(None)
     try:
@@ -228,42 +223,6 @@ async def gateway_return(gateway: Literal["vnpay", "momo", "payos"], request: Re
 
 
 # --- Server-to-server notifications ------------------------------------------------
-
-
-@router.get("/api/payments/ipn/vnpay", include_in_schema=False)
-async def vnpay_ipn(request: Request) -> JSONResponse:
-    params = dict(request.query_params)
-    if not gateways.vnpay_verify(params):
-        return JSONResponse({"RspCode": "97", "Message": "Invalid signature"})
-    pool = get_connection_pool(request)
-    try:
-        outcome = await _record(pool, gateways.vnpay_result(params))
-    except Exception:
-        logger.exception("VNPay IPN processing failed")
-        return JSONResponse({"RspCode": "99", "Message": "Unknown error"})
-    replies = {
-        PaymentOutcome.NOT_FOUND: ("01", "Order not found"),
-        PaymentOutcome.ALREADY_PROCESSED: ("02", "Order already confirmed"),
-        PaymentOutcome.AMOUNT_MISMATCH: ("04", "Invalid amount"),
-    }
-    code, message = replies.get(outcome, ("00", "Confirm Success"))
-    return JSONResponse({"RspCode": code, "Message": message})
-
-
-@router.post("/api/payments/ipn/momo", include_in_schema=False)
-async def momo_ipn(request: Request) -> Response:
-    try:
-        data = await request.json()
-    except ValueError:
-        return Response(status_code=status.HTTP_400_BAD_REQUEST)
-    if not isinstance(data, dict) or not gateways.momo_verify(data):
-        return Response(status_code=status.HTTP_400_BAD_REQUEST)
-    try:
-        await _record(get_connection_pool(request), gateways.momo_result(data))
-    except Exception:
-        logger.exception("MoMo IPN processing failed")
-        return Response(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)  # MoMo retries
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/api/payments/webhook/payos", include_in_schema=False)

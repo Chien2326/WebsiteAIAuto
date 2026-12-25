@@ -1,34 +1,17 @@
 import hashlib
 import hmac
 import unittest
-from datetime import datetime
 from unittest.mock import patch
-from urllib.parse import parse_qsl, urlsplit
 
 from app.core import config
 from app.services import payment_gateways as gw
-from app.services.payments import NewPayment
 
 SETTINGS = {
-    "VNPAY_TMN_CODE": "TESTCODE",
-    "VNPAY_HASH_SECRET": "VNPAYSECRET",
-    "MOMO_PARTNER_CODE": "MOMO",
-    "MOMO_ACCESS_KEY": "ACCESS",
-    "MOMO_SECRET_KEY": "MOMOSECRET",
     "PAYOS_CLIENT_ID": "client",
     "PAYOS_API_KEY": "api",
     "PAYOS_CHECKSUM_KEY": "CHECKSUM",
     "PUBLIC_BASE_URL": "https://shop.example.com",
 }
-PAYMENT_ID = "5f202bb9-11e7-48f5-914b-1e287e09509e"
-
-
-def checkout() -> gw.Checkout:
-    return gw.Checkout(
-        payment=NewPayment(id=PAYMENT_ID, order_code=1731400000123456, amount=100_000),
-        package_name="Phổ biến",
-        client_ip="203.0.113.5",
-    )
 
 
 class GatewayTestCase(unittest.TestCase):
@@ -40,104 +23,6 @@ class GatewayTestCase(unittest.TestCase):
     def tearDown(self) -> None:
         for item in self.patches:
             item.stop()
-
-
-class VNPayTests(GatewayTestCase):
-    def ipn_params(self, **overrides) -> dict[str, str]:
-        params = {
-            "vnp_Amount": "10000000",
-            "vnp_BankCode": "NCB",
-            "vnp_OrderInfo": "Mua goi credit C9Studio 1",
-            "vnp_PayDate": "20261113101500",
-            "vnp_ResponseCode": "00",
-            "vnp_TmnCode": "TESTCODE",
-            "vnp_TransactionNo": "14123456",
-            "vnp_TransactionStatus": "00",
-            "vnp_TxnRef": PAYMENT_ID.replace("-", ""),
-            **overrides,
-        }
-        params["vnp_SecureHash"] = gw.vnpay_sign(params)
-        params["vnp_SecureHashType"] = "HmacSHA512"
-        return params
-
-    def test_payment_url_is_signed_over_the_sent_query(self) -> None:
-        url = gw.vnpay_payment_url(checkout(), datetime(2026, 11, 13, 10, 0, tzinfo=gw.VN_TZ))
-        query = urlsplit(url).query
-        signed_part, signature = query.rsplit("&vnp_SecureHash=", 1)
-        expected = hmac.new(b"VNPAYSECRET", signed_part.encode(), hashlib.sha512).hexdigest()
-        self.assertEqual(signature, expected)
-        params = dict(parse_qsl(signed_part))
-        self.assertEqual(params["vnp_Amount"], "10000000")
-        self.assertEqual(params["vnp_CreateDate"], "20261113100000")
-        self.assertEqual(params["vnp_ExpireDate"], "20261113101500")
-        self.assertEqual(params["vnp_ReturnUrl"], "https://shop.example.com/api/payments/return/vnpay")
-        self.assertEqual(list(params), sorted(params), "parameters must be sorted")
-        self.assertIn("vnp_OrderInfo=Mua+goi+credit", signed_part, "spaces are encoded as +")
-        self.assertTrue(gw.vnpay_verify(dict(parse_qsl(query))))
-
-    def test_ipn_verification_and_result(self) -> None:
-        params = self.ipn_params()
-        self.assertTrue(gw.vnpay_verify(params))
-        result = gw.vnpay_result(params)
-        self.assertTrue(result.paid)
-        self.assertEqual(result.amount, 100_000)
-        self.assertEqual(result.reference, PAYMENT_ID.replace("-", ""))
-        self.assertEqual(result.gateway_transaction_id, "14123456")
-        self.assertNotIn("vnp_SecureHash", result.payload)
-
-    def test_tampered_or_unsigned_ipn_is_rejected(self) -> None:
-        params = self.ipn_params()
-        self.assertFalse(gw.vnpay_verify({**params, "vnp_Amount": "1000"}))
-        self.assertFalse(gw.vnpay_verify({k: v for k, v in params.items() if k != "vnp_SecureHash"}))
-        with patch.object(config, "VNPAY_HASH_SECRET", None):
-            self.assertFalse(gw.vnpay_verify(params))
-
-    def test_paid_requires_both_codes(self) -> None:
-        self.assertFalse(gw.vnpay_result(self.ipn_params(vnp_TransactionStatus="02")).paid)
-        self.assertFalse(gw.vnpay_result(self.ipn_params(vnp_ResponseCode="24")).paid)
-
-
-class MoMoTests(GatewayTestCase):
-    def ipn(self, **overrides) -> dict[str, object]:
-        data: dict[str, object] = {
-            "partnerCode": "MOMO",
-            "orderId": PAYMENT_ID.replace("-", ""),
-            "requestId": "req-1",
-            "amount": 100000,
-            "orderInfo": "C9Studio - Phổ biến",
-            "orderType": "momo_wallet",
-            "transId": 4088878653,
-            "resultCode": 0,
-            "message": "Thành công.",
-            "payType": "qr",
-            "responseTime": 1731400000000,
-            "extraData": "",
-            **overrides,
-        }
-        raw = (
-            "accessKey=ACCESS&amount={amount}&extraData={extraData}&message={message}"
-            "&orderId={orderId}&orderInfo={orderInfo}&orderType={orderType}"
-            "&partnerCode={partnerCode}&payType={payType}&requestId={requestId}"
-            "&responseTime={responseTime}&resultCode={resultCode}&transId={transId}"
-        ).format(**data)
-        data["signature"] = hmac.new(b"MOMOSECRET", raw.encode(), hashlib.sha256).hexdigest()
-        return data
-
-    def test_ipn_signature_follows_the_documented_field_order(self) -> None:
-        data = self.ipn()
-        self.assertTrue(gw.momo_verify(data))
-        result = gw.momo_result(data)
-        self.assertTrue(result.paid)
-        self.assertEqual((result.amount, result.gateway_transaction_id), (100000, "4088878653"))
-
-    def test_rejects_tampering_and_other_partners(self) -> None:
-        data = self.ipn()
-        self.assertFalse(gw.momo_verify({**data, "amount": 1000}))
-        self.assertFalse(gw.momo_verify({**data, "partnerCode": "OTHER"}))
-        self.assertFalse(gw.momo_verify({k: v for k, v in data.items() if k != "payType"}))
-
-    def test_unpaid_result_codes(self) -> None:
-        self.assertFalse(gw.momo_result(self.ipn(resultCode=1006)).paid)
 
 
 class PayOSTests(GatewayTestCase):
@@ -195,9 +80,9 @@ class MethodTests(GatewayTestCase):
 
     def test_only_configured_methods_are_offered(self) -> None:
         with patch.object(config, "PAYMENT_MOCK_ENABLED", False):
-            self.assertEqual([m["id"] for m in gw.enabled_methods()], ["vnpay", "momo", "payos"])
-            with patch.object(config, "MOMO_SECRET_KEY", None), patch.object(config, "VNPAY_TMN_CODE", None):
-                self.assertEqual([m["id"] for m in gw.enabled_methods()], ["payos"])
+            self.assertEqual([m["id"] for m in gw.enabled_methods()], ["payos"])
+            with patch.object(config, "PAYOS_CHECKSUM_KEY", None):
+                self.assertEqual([m["id"] for m in gw.enabled_methods()], [])
 
 
 if __name__ == "__main__":

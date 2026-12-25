@@ -214,32 +214,26 @@ Saving a website stores an immutable version under `storage/sites/` and in
 restrictive Content-Security-Policy; only `index.html` and the hero image are
 public. Each account can keep up to 10 websites; deleting one frees its slug.
 
-## Payments (VNPay, MoMo, payOS)
+## Payments (payOS)
 
 Users buy one-off credit packages (defined in `app/core/billing.py`) on
-`/pricing`. Every gateway whose keys are set in `.env` is offered; see
-`.env.example`. The flow:
+`/pricing`. Configure `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, and
+`PAYOS_CHECKSUM_KEY` in `.env` (see `.env.example`). The flow:
 
 1. `POST /api/payments` creates a `pending` row in `transactions` and returns
-   the gateway checkout URL.
-2. The gateway notifies the server, which verifies the signature, records the
-   event in `payment_events` (duplicates are ignored), checks the amount and
-   credits the user once, with a `topup` row in the credit ledger.
-   - VNPay IPN: `GET {PUBLIC_BASE_URL}/api/payments/ipn/vnpay` (configure it in
-     the VNPay merchant portal). Replies use VNPay's `RspCode` codes.
-   - MoMo IPN: `POST /api/payments/ipn/momo` (sent automatically as `ipnUrl`).
-   - payOS webhook: `POST /api/payments/webhook/payos` (set it in the payOS
-     dashboard). payOS return URLs are unsigned, so the result page also
-     confirms the status through the payOS API.
+   the payOS checkout URL.
+2. payOS notifies the server via webhook `POST {PUBLIC_BASE_URL}/api/payments/webhook/payos`
+   (configured in the payOS dashboard). The server verifies the HMAC-SHA256
+   signature, records the event in `payment_events` (duplicates are ignored),
+   checks the amount and credits the user once, with a `topup` row in the
+   credit ledger. Because payOS return URLs are unsigned, the result page also
+   confirms the status through the payOS status API.
 3. The user returns to `/payments/<id>`, which updates when the payment is
    confirmed. Return URLs never credit anything by themselves.
 
-Gateways must reach `PUBLIC_BASE_URL` to send notifications. For local testing
-with the VNPay or MoMo sandbox, expose port 8000 with a tunnel (for example
-ngrok) and set `PUBLIC_BASE_URL` to the tunnel URL. payOS has no sandbox; test
-with a small real amount. Before going live, run one sandbox payment per
-gateway: the MoMo IPN signature field list was taken from MoMo's official
-sample code because its documentation site could not be checked automatically.
+payOS must reach `PUBLIC_BASE_URL` to deliver webhooks (for local testing,
+expose port 8000 with a tunnel such as ngrok and set `PUBLIC_BASE_URL` to the
+tunnel URL; payOS has no sandbox, so test with a small real amount).
 
 With `PAYMENT_MOCK_ENABLED=true` (development only; refused in production) a
 "Thanh toán thử" method completes the whole flow without moving money.

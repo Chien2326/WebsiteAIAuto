@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "./api.js";
 import { useAuth } from "./auth-context.js";
-import { PostBody } from "./content.jsx";
+import { PostBody, useTitle } from "./content.jsx";
 import { slugify } from "./website-builder.jsx";
 
 const vnd = (value) => `${Number(value).toLocaleString("vi-VN")}đ`;
@@ -118,7 +118,8 @@ function GenerationPromptModal({ item, onClose, onUnpublished }) {
   </div>;
 }
 
-function AdminShell({ title, eyebrow, children, className = "" }) {
+function AdminShell({ title, eyebrow, children, className = "", backTo = "", backLabel = "Quay lại", parentCrumb = null, subtitle = "", isSubpage = false }) {
+  useTitle(title ? `Quản trị · ${title}` : "Quản trị");
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -155,6 +156,15 @@ function AdminShell({ title, eyebrow, children, className = "" }) {
   }, [accountMenuOpen]);
 
   useEffect(() => {
+    if (!mobileNavOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setMobileNavOpen(false);
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
     let active = true;
     const refreshContacts = () => api("/api/admin/contacts/open-count")
       .then((result) => { if (active) setOpenContactCount(result.count || 0); })
@@ -189,7 +199,12 @@ function AdminShell({ title, eyebrow, children, className = "" }) {
     <div className="admin-workspace">
       <header className="admin-topbar">
         <button type="button" className="admin-mobile-nav-toggle" aria-label={mobileNavOpen ? "Đóng menu quản trị" : "Mở menu quản trị"} aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((open) => !open)}><span aria-hidden="true">☰</span></button>
-        <div className="admin-breadcrumb"><span>Quản trị</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
+        <div className="admin-breadcrumb">
+          <span>Quản trị</span>
+          <span aria-hidden="true">/</span>
+          {parentCrumb && <><Link className="admin-breadcrumb-link" to={parentCrumb.to}>{parentCrumb.label}</Link><span aria-hidden="true">/</span></>}
+          <strong>{title}</strong>
+        </div>
         <div className="admin-topbar-account">
           <div className="admin-account-menu" ref={accountMenuRef}>
             <button type="button" className="admin-account-trigger" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>
@@ -208,8 +223,13 @@ function AdminShell({ title, eyebrow, children, className = "" }) {
       </header>
       <main className="admin-main">
         <section className={`admin-page ${className}`}>
-          <div className="admin-page-heading">
-            <div><span className="admin-eyebrow">{eyebrow}</span><h1>{title}</h1></div>
+          <div className={`admin-page-heading${isSubpage ? " is-subpage" : ""}`}>
+            <div>
+              {backTo && <Link className="admin-subpage-back" to={backTo}>← {backLabel}</Link>}
+              <span className="admin-eyebrow">{eyebrow}</span>
+              <h1>{title}</h1>
+              {subtitle && <p className="admin-subpage-subtitle">{subtitle}</p>}
+            </div>
           </div>
           {children}
         </section>
@@ -233,7 +253,23 @@ function Stat({ label, value, hint, icon = "◈", trend, series, to }) {
   </Wrapper>;
 }
 
-const percentChange = (current, previous) => previous ? Math.round((current - previous) * 100 / previous) : "Mới";
+const percentChange = (current, previous, threshold = 5) => previous === 0 ? "Mới" : previous < threshold ? `${current >= previous ? "+" : "−"}${threshold === 100000 ? vnd(Math.abs(current - previous)) : Math.abs(current - previous)}` : Math.round((current - previous) * 100 / previous);
+const aggregatePeriod = (rows, granularity, fields) => {
+  const buckets = new Map();
+  for (const row of rows) {
+    let key = row.day;
+    if (granularity === "month") key = row.day.slice(0, 7);
+    if (granularity === "week") {
+      const date = new Date(`${row.day}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+      key = date.toISOString().slice(0, 10);
+    }
+    if (!buckets.has(key)) buckets.set(key, { day: key, ...Object.fromEntries(fields.map((field) => [field, 0])) });
+    const bucket = buckets.get(key);
+    fields.forEach((field) => { bucket[field] += row[field] || 0; });
+  }
+  return [...buckets.values()];
+};
 const ERROR_REASON_LABELS = {
   PROVIDER_UNAVAILABLE: "Dịch vụ AI tạm gián đoạn",
   PROVIDER_ERROR: "Dịch vụ AI gặp lỗi",
@@ -245,36 +281,45 @@ const ERROR_REASON_LABELS = {
 };
 
 export function AdminDashboard() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  const from = searchParams.get("from") || (() => { const d = new Date(`${today}T12:00:00`); d.setDate(d.getDate() - 29); return d.toISOString().slice(0, 10); })();
+  const to = searchParams.get("to") || today;
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState("");
-  const [revenueTab, setRevenueTab] = useState("day");
+  const [customMode, setCustomMode] = useState(false);
   useEffect(() => {
-    api("/api/admin/summary").then(setSummary).catch((requestError) => setError(requestError.message));
-  }, []);
+    if (!searchParams.has("from") || !searchParams.has("to")) setSearchParams({ from, to }, { replace: true });
+  }, [from, to, searchParams, setSearchParams]);
+  useEffect(() => {
+    api(`/api/admin/summary?from=${from}&to=${to}`).then(setSummary).catch((requestError) => setError(requestError.message));
+  }, [from, to]);
+  const setRange = (start, end) => { setSummary(null); setError(""); setSearchParams({ from: start, to: end }); };
+  const chooseRange = (key) => { const end = new Date(`${today}T12:00:00`); if (key === "month") return setRange(`${today.slice(0, 8)}01`, today); if (key === "last_month") { const a = new Date(end.getFullYear(), end.getMonth() - 1, 1, 12); const b = new Date(end.getFullYear(), end.getMonth(), 0, 12); return setRange(a.toISOString().slice(0, 10), b.toISOString().slice(0, 10)); } end.setDate(end.getDate() - Number(key) + 1); setRange(end.toISOString().slice(0, 10), today); };
+  const rangeLabel = `${from.slice(8, 10)}/${from.slice(5, 7)} – ${to.slice(8, 10)}/${to.slice(5, 7)}/${to.slice(0, 4)}`;
   const max = Math.max(1, ...(summary?.daily_generations || []).map((day) => day.count));
   const days = summary?.daily_generations || [];
   const types = ["image", "video", "website"];
   const typeTotals = types.map((type) => days.reduce((sum, day) => sum + (day[type] || 0), 0));
   const allTypes = typeTotals.reduce((sum, value) => sum + value, 0);
   const revenueDays = summary?.revenue_daily || [];
-  const weeklyRevenue = Array.from({ length: Math.ceil(revenueDays.length / 7) }, (_, index) => {
-    const start = Math.max(0, revenueDays.length - (index + 1) * 7);
-    const end = revenueDays.length - index * 7;
-    const values = revenueDays.slice(start, end);
-    return { label: values.length ? `${values[0].day.slice(5)}–${values.at(-1).day.slice(5)}` : "—", amount: values.reduce((sum, day) => sum + day.amount, 0) };
-  }).reverse();
-  const currentRevenue = revenueDays.slice(-7).reduce((sum, day) => sum + day.amount, 0);
-  const previousRevenue = revenueDays.slice(-14, -7).reduce((sum, day) => sum + day.amount, 0);
+  const bucketSize = (summary?.days || 30) <= 31 ? 1 : (summary?.days || 30) <= 120 ? 7 : 30;
+  const granularity = bucketSize === 1 ? "day" : bucketSize === 7 ? "week" : "month";
+  const chartDays = bucketSize === 1 ? days : aggregatePeriod(days, granularity, ["count", "image", "video", "website"]);
+  const chartMax = Math.max(1, ...chartDays.map((day) => day.count));
+  const chartRevenue = bucketSize === 1 ? revenueDays : aggregatePeriod(revenueDays, granularity, ["amount"]);
+
 
   return <AdminShell eyebrow="ADMINISTRATION" title="Tổng quan hệ thống">
+    <section className="admin-period-picker"><strong>{rangeLabel}</strong>{[["7", "7 ngày"], ["30", "30 ngày"], ["90", "90 ngày"], ["month", "Tháng này"], ["last_month", "Tháng trước"]].map(([key, label]) => <button type="button" key={key} onClick={() => { setCustomMode(false); chooseRange(key); }}>{label}</button>)}<button type="button" aria-pressed={customMode} onClick={() => setCustomMode(true)}>Tùy chọn</button>{customMode && <><label>Từ ngày<input type="date" value={from} onChange={(e) => setRange(e.target.value, to)} /></label><label>Đến ngày<input type="date" value={to} onChange={(e) => setRange(from, e.target.value)} /></label></>}</section>
     {error && <p className="login-error" role="alert">{error}</p>}
     {!summary && !error && <p className="library-loading">Đang tải…</p>}
     {summary && <>
       <section className="admin-health-panel" aria-labelledby="admin-health-title">
-        <div className="admin-health-heading"><div><h2 id="admin-health-title">Sức khỏe hệ thống</h2><p>Tỷ lệ thành công theo loại trong 30 ngày</p></div><span className="admin-health-window">30 ngày</span></div>
+        <div className="admin-health-heading"><div><h2 id="admin-health-title">Sức khỏe hệ thống</h2><p>{rangeLabel}</p></div><span className="admin-health-window">{rangeLabel}</span></div>
         <div className="admin-health-rates">
           {types.map((type) => {
-            const data = summary.generations_30d[type] || { completed: 0, failed: 0, total: 0 };
+            const data = summary.generations[type] || { completed: 0, failed: 0, total: 0 };
             const failedRate = data.total ? data.failed / data.total : 0;
             const alert = data.total >= 5 && failedRate > 0.2;
             return <div key={type} className={`admin-health-rate${alert ? " is-alert" : ""}`}>
@@ -285,33 +330,33 @@ export function AdminDashboard() {
         </div>
         <div className="admin-error-reasons"><h3>5 lý do lỗi nhiều nhất</h3>
           {(summary.error_reasons || []).length
-            ? <ol>{summary.error_reasons.map((reason) => <li key={reason.code}><Link to={`/admin/generations?error_code=${encodeURIComponent(reason.code)}`}><span>{ERROR_REASON_LABELS[reason.code] || "Lỗi đã phân loại"}</span><strong>{reason.count}</strong></Link></li>)}</ol>
-            : <p>Chưa ghi nhận lượt lỗi trong 30 ngày.</p>}
+            ? <ol>{summary.error_reasons.map((reason) => <li key={reason.code}><Link to={`/admin/generations?error_code=${encodeURIComponent(reason.code)}`}><span>{ERROR_REASON_LABELS[reason.code] || "Lỗi đã phân loại"}</span><span className="admin-error-reason-meta"><strong>{reason.count}</strong><span className="admin-error-reason-arrow" aria-hidden="true">→</span></span></Link></li>)}</ol>
+            : <p>Chưa ghi nhận lượt lỗi trong kỳ đã chọn.</p>}
         </div>
       </section>
       <div className="admin-stats">
-        <Stat icon="♙" label="Người dùng" value={summary.users.total} hint={`+${summary.users.new_7d} trong 7 ngày · ${summary.users.locked} bị khóa`} />
-        <Stat icon="₫" label="Doanh thu 30 ngày" value={vnd(summary.revenue_30d)} hint={`${summary.payments_30d} giao dịch thành công`} trend={percentChange(currentRevenue, previousRevenue)} series={revenueDays.map((day) => day.amount)} />
+        <Stat icon="♙" label="Người dùng" value={summary.users.total} hint={`+${summary.users.new_in_range} · ${rangeLabel} · ${summary.users.locked} bị khóa`} />
+        <Stat icon="₫" label={`Doanh thu · ${rangeLabel}`} value={vnd(summary.revenue)} hint={`${summary.payments} giao dịch thành công`} trend={percentChange(summary.revenue, summary.previous_revenue, 100000)} series={revenueDays.map((day) => day.amount)} />
         <Stat to="/admin/payments?status=pending" icon="◷" label="Thanh toán đang chờ" value={summary.pending_payments} />
         <Stat to="/admin/contacts?handled=false" icon="✉" label="Liên hệ chưa xử lý" value={summary.open_contacts} />
       </div>
-      <h2 className="billing-heading">Nội dung tạo trong 30 ngày</h2>
+      <h2 className="billing-heading">Nội dung tạo · {rangeLabel}</h2>
       <div className="admin-stats">
         {["image", "video", "website"].map((type) => {
-          const data = summary.generations_30d[type] || { completed: 0, failed: 0, credits: 0 };
+          const data = summary.generations[type] || { completed: 0, failed: 0, credits: 0, previous_completed: 0 };
           const field = type === "image" ? "image" : type;
           const series = days.map((day) => day[field] || 0);
           return <Stat key={type} icon={{ image: "▧", video: "▷", website: "⌘" }[type]} label={TYPE_LABELS[type]} value={data.completed}
-            hint={`${data.failed} lỗi · ${data.credits} credit đã dùng`} trend={percentChange(series.slice(-7).reduce((a, b) => a + b, 0), series.slice(-14, -7).reduce((a, b) => a + b, 0))} series={series} />;
+            hint={`${data.failed} lỗi · ${data.credits} credit đã dùng`} trend={percentChange(data.completed, data.previous_completed)} series={series} />;
         })}
       </div>
       <div className="admin-dashboard-grid">
         <section className="admin-panel">
-          <h2 className="billing-heading">Lượt tạo nội dung</h2><p className="admin-panel-caption">Ảnh, video và website được tạo thành công trong 14 ngày</p>
-          <div className="admin-chart admin-chart-stacked" role="img" aria-label="Lượt tạo nội dung theo loại trong 14 ngày">
-            <div className="admin-chart-axis" aria-hidden="true"><span>{max}</span><span>{Math.round(max / 2)}</span><span>0</span></div>
-            {days.map((day) => { const total = day.image + day.video + day.website; return <div key={day.day} className="admin-stack-column" title={`${day.day}: Ảnh ${day.image}, video ${day.video}, website ${day.website}`}>
-              <span style={{ height: `${total ? Math.max(4, total / max * 100) : 0}%` }}><i style={{ flex: day.image }} /><i style={{ flex: day.video }} /><i style={{ flex: day.website }} /></span><small>{day.day.slice(8)}</small>
+          <h2 className="billing-heading">Lượt tạo nội dung</h2><p className="admin-panel-caption">Ảnh, video và website được tạo thành công · {rangeLabel}</p>
+          <div className="admin-chart admin-chart-stacked" role="img" aria-label={`Lượt tạo nội dung theo loại · ${rangeLabel}`}>
+            <div className="admin-chart-axis" aria-hidden="true"><span>{chartMax}</span><span>{Math.round(chartMax / 2)}</span><span>0</span></div>
+            {chartDays.map((day) => { const total = day.image + day.video + day.website; return <div key={day.day} className="admin-stack-column" title={`${day.day}: Ảnh ${day.image}, video ${day.video}, website ${day.website}`}>
+              <span style={{ height: `${total ? Math.max(4, total / chartMax * 100) : 0}%` }}><i style={{ flex: day.image }} /><i style={{ flex: day.video }} /><i style={{ flex: day.website }} /></span><small>{bucketSize === 1 ? day.day.slice(8) : day.day.slice(5)}</small>
             </div>; })}
           </div>
           <div className="admin-legend"><span>Ảnh</span><span>Video</span><span>Website</span></div>
@@ -323,19 +368,14 @@ export function AdminDashboard() {
         </section>
         <section className="admin-panel">
           <h2 className="billing-heading">Doanh thu</h2><p className="admin-panel-caption">Theo dõi doanh thu theo ngày và tháng</p>
-          <div className="admin-revenue-summary"><strong>{vnd(summary.revenue_30d)}</strong><small>30 ngày gần nhất</small></div>
-          <div className="admin-revenue-tabs" role="tablist" aria-label="Khoảng thời gian doanh thu">
-            {[["day", "Ngày"], ["week", "Tuần"], ["month", "Tháng"]].map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={revenueTab === key} className={revenueTab === key ? "is-selected" : ""} onClick={() => setRevenueTab(key)}>{label}</button>)}
-          </div>
-          {revenueTab === "day" && <div className="admin-chart admin-revenue-chart" role="img" aria-label="Doanh thu theo ngày trong 30 ngày">
+          <div className="admin-revenue-summary"><strong>{vnd(summary.revenue)}</strong><small>{rangeLabel}</small></div>
+          {true && <div className="admin-chart admin-revenue-chart" role="img" aria-label={`Doanh thu · ${rangeLabel}`}>
             <div className="admin-chart-axis" aria-hidden="true"><span>{vnd(Math.max(0, ...revenueDays.map((item) => item.amount)))}</span><span>{vnd(Math.max(0, ...revenueDays.map((item) => item.amount)) / 2)}</span><span>0đ</span></div>
-            {revenueDays.map((day) => <div key={day.day} className="admin-bar" title={`${day.day}: ${vnd(day.amount)}`}><span style={{ height: `${Math.max(2, day.amount / Math.max(1, ...revenueDays.map((item) => item.amount)) * 100)}%` }} /><small>{day.day.slice(8)}</small></div>)}
+            {chartRevenue.map((day) => <div key={day.day} className="admin-bar" title={`${day.day}: ${vnd(day.amount)}`}><span style={{ height: `${Math.max(2, day.amount / Math.max(1, ...chartRevenue.map((item) => item.amount)) * 100)}%` }} /><small>{bucketSize === 1 ? day.day.slice(8) : day.day.slice(5)}</small></div>)}
           </div>}
-          {revenueTab === "week" && <div className="admin-weekly-revenue">{weeklyRevenue.slice(-4).map((week) => <span key={week.label} title={`Tuần ${week.label}: ${vnd(week.amount)}`}><small>Tuần {week.label}</small><b>{vnd(week.amount)}</b></span>)}</div>}
-          {revenueTab === "month" && <div className="admin-monthly-revenue">{(summary.revenue_monthly || []).slice(-6).map((month) => <span key={month.month} title={`${month.month}: ${vnd(month.amount)}`}><small>{month.month}</small><b>{vnd(month.amount)}</b></span>)}</div>}
         </section>
         <section className="admin-panel">
-          <h2 className="billing-heading">Hiệu suất AI</h2><p className="admin-panel-caption">Kết quả xử lý trong 30 ngày gần nhất</p>
+          <h2 className="billing-heading">Hiệu suất AI</h2><p className="admin-panel-caption">Kết quả xử lý · {rangeLabel}</p>
           <div className="admin-performance"><div><strong>{summary.performance.success_rate}%</strong><small>Tỷ lệ thành công</small></div><div><strong>{summary.performance.failed}</strong><small>Thất bại</small></div><div><strong>{summary.performance.avg_processing_seconds}s</strong><small>Thời gian xử lý TB</small></div></div>
           <div className="admin-performance-track" aria-label={`Thành công ${summary.performance.completed}, thất bại ${summary.performance.failed}`}><span style={{ width: `${summary.performance.success_rate}%` }} /></div>
         </section>
@@ -352,8 +392,22 @@ const ADMIN_MODULES = {
 
 export function AdminModulePlaceholder() {
   const { module } = useParams();
+  const [searchParams] = useSearchParams();
   const title = ADMIN_MODULES[module] || "Trang quản trị";
-  return <AdminShell eyebrow="ADMINISTRATION" title={title}>{module === "models" ? <AdminModelsPanel /> : <AdminModuleWorkspace module={module} />}</AdminShell>;
+  const isGenerationsSubpage = module === "generations";
+  const errorCode = searchParams.get("error_code");
+  const subtitle = isGenerationsSubpage
+    ? (errorCode ? `Lý do: ${ERROR_REASON_LABELS[errorCode] || errorCode}` : "Danh sách lượt tạo nội dung thất bại")
+    : "";
+  return <AdminShell
+    eyebrow={isGenerationsSubpage ? "TỔNG QUAN / CHI TIẾT LỖI" : "ADMINISTRATION"}
+    title={title}
+    subtitle={subtitle}
+    isSubpage={isGenerationsSubpage}
+    backTo={isGenerationsSubpage ? "/admin" : ""}
+    backLabel="Quay lại Tổng quan"
+    parentCrumb={isGenerationsSubpage ? { to: "/admin", label: "Tổng quan" } : null}
+  >{module === "models" ? <AdminModelsPanel /> : <AdminModuleWorkspace module={module} />}</AdminShell>;
 }
 
 function AdminModelsPanel() {
@@ -628,7 +682,7 @@ function AdminModuleWorkspace({ module }) {
         <td>{item.credits}{refundLabel && <small className="admin-refund-status">{refundLabel}</small>}</td>
         <td><span className={`library-status status-${tone}`}>{GENERATION_STATUS_LABELS[item.status] || "Đang xử lý"}</span>{item.website?.status === "suspended" && <small className="admin-website-suspended-label">Đã gỡ xuất bản</small>}</td>
       </tr>;
-    })}</tbody></table></div><AdminPager page={page} total={data.total} pageSize={pageSize} onPage={setPage} /></>}
+    })}</tbody></table>{data.items.length === 0 && <p className="library-loading">Không có lượt tạo nào phù hợp bộ lọc.</p>}</div><AdminPager page={page} total={data.total} pageSize={pageSize} onPage={setPage} /></>}
     {module === "credits" && data && <>
       <p className="admin-module-note">Sổ chỉ đọc; giao dịch gốc không thể sửa hoặc xóa.</p>
       <div className="admin-credit-filters">
@@ -642,7 +696,7 @@ function AdminModuleWorkspace({ module }) {
       <div className="data-table-wrap"><table className="data-table admin-credit-table"><thead><tr><th>Thời gian</th><th>Người dùng</th><th>Loại</th><th className="is-number">Biến động</th><th className="is-number">Số dư sau</th><th>Ghi chú</th><th>Liên kết</th></tr></thead><tbody>{data.items.map((c) => <tr key={c.id}>
         <td>{formatDate(c.created_at)}</td><td>{c.email}</td><td>{c.type_label}</td>
         <td className={`is-number ${c.amount < 0 ? "is-negative" : "is-positive"}`}>{c.amount > 0 ? "+" : ""}{c.amount}</td>
-        <td className="is-number">{c.balance_after}</td><td>{c.description}</td>
+        <td className="is-number">{c.balance_after}</td><td>{c.description === "Refund for a failed generation" ? "Hoàn credit do tạo nội dung thất bại" : c.description}</td>
         <td>{c.generation_id && <Link to={`/admin/${c.type === "spend_video" ? "videos" : c.type === "spend_website" ? "websites" : "images"}?generation_id=${c.generation_id}`}>Lượt tạo</Link>}{c.generation_id && c.payment_id && " · "}{c.payment_id && <Link to={`/admin/payments?q=${c.payment_id}`}>Thanh toán</Link>}{!c.generation_id && !c.payment_id && "—"}</td>
       </tr>)}</tbody></table>{data.items.length === 0 && <p className="library-loading">Không có giao dịch phù hợp bộ lọc.</p>}</div>
       <AdminPager page={page} total={data.total} pageSize={pageSize} onPage={setPage} />
@@ -1298,10 +1352,10 @@ export function AdminContacts() {
           <tr key={item.id} className={item.handled_at ? "" : "is-unhandled"}>
             <td>{formatDate(item.created_at)}</td>
             <td><strong>{item.name}</strong><br /><small><a href={`mailto:${item.email}`}>{item.email}</a></small>
-              <small className="admin-contact-unverified">{"Form li\u00ean h\u1ec7 kh\u00f4ng x\u00e1c th\u1ef1c ng\u01b0\u1eddi g\u1eedi."}</small>
+              <small className={`admin-contact-unverified${item.sender_verified ? " is-verified" : ""}`}>{item.sender_verified ? "Tài khoản đã xác thực" : "Chưa xác thực"}</small>
               {item.matched_user_id && <span className="admin-contact-account-links"><Link to={`/admin/users/${item.matched_user_id}`}>{"L\u1ecbch s\u1eed t\u1ea1o n\u1ed9i dung"}</Link><Link to={`/admin/payments?q=${encodeURIComponent(item.email)}`}>{"Giao d\u1ecbch"}</Link></span>}
             </td>
-            <td className="admin-contact-content"><strong>{item.subject}</strong><p className={expanded[item.id] ? "is-expanded" : ""}>{item.message}</p>
+            <td className="admin-contact-content"><strong>{item.subject}</strong>{item.generation_id && <Link className="admin-contact-context-link" to={`/admin/generations?generation_id=${item.generation_id}`}>Mở lượt tạo đính kèm</Link>}{item.transaction_id && <Link className="admin-contact-context-link" to={`/admin/payments?q=${item.transaction_id}`}>Mở giao dịch đính kèm</Link>}<p className={expanded[item.id] ? "is-expanded" : ""}>{item.message}</p>
               <button type="button" className="admin-contact-expand" aria-expanded={Boolean(expanded[item.id])} onClick={() => setExpanded((current) => ({ ...current, [item.id]: !current[item.id] }))}>{expanded[item.id] ? "Thu g\u1ecdn" : "Xem \u0111\u1ea7y \u0111\u1ee7"}</button>
               {item.reply_message && <details className="admin-contact-reply-history"><summary>{"\u0110\u00e3 g\u1eedi ph\u1ea3n h\u1ed3i l\u00fac"} {formatDate(item.replied_at)}</summary><p>{item.reply_message}</p></details>}
             </td>

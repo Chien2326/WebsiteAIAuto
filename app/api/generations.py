@@ -118,7 +118,14 @@ async def generation_website_preview(
     except (OSError, ValueError, KeyError, TypeError) as error:
         logger.exception("Could not read generation website preview")
         raise HTTPException(status.HTTP_410_GONE, "Bản xem trước không còn khả dụng.") from error
-    return Response(html, media_type="text/html", headers={"Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"})
+    return Response(
+        html,
+        media_type="text/html",
+        headers={
+            "X-Frame-Options": "SAMEORIGIN",
+            "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+        },
+    )
 
 
 @router.get("/{generation_id}")

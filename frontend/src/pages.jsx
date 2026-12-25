@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api.js";
 import { useAuth } from "./auth-context.js";
+import { useTitle } from "./content.jsx";
 
 function PasswordVisibilityButton({ visible, inputId, onToggle }) {
   return <button
@@ -66,7 +67,7 @@ export function AuthPage({ mode }) {
   return (
     <section className={isRegister ? "register-page" : "dashboard login-page"}>
       <div className={isRegister ? "register-card" : "login-card"}>
-        <div className="login-brand-mark" aria-hidden="true">W</div>
+        <div className="login-brand-mark" aria-hidden="true">C9</div>
         <span className="login-eyebrow">{isRegister ? "BẮT ĐẦU SÁNG TẠO" : "CHÀO MỪNG TRỞ LẠI"}</span>
         <h1>{isRegister ? "Tạo tài khoản" : "Đăng nhập"}</h1>
         <p className="login-intro">
@@ -133,6 +134,7 @@ export function AuthPage({ mode }) {
 }
 
 export function Dashboard() {
+  useTitle("Trang chủ");
   const tools = [
     { href: "/image", icon: "🎨", title: "Tạo hình ảnh", description: "Tạo hình ảnh từ prompt." },
     { href: "/video", icon: "🎬", title: "Tạo video", description: "Tạo video bằng AI." },
@@ -155,25 +157,59 @@ export function Dashboard() {
 }
 
 export function ContactPage() {
+  const { user } = useAuth();
   const [formState, setFormState] = useState({ type: "", message: "" });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [contactOptions, setContactOptions] = useState({ generations: [], transactions: [] });
+  const [values, setValues] = useState(() => ({
+    name: user?.full_name || "",
+    email: user?.email || "",
+    subject: "Khác",
+    message: "",
+    generation_id: "",
+    transaction_id: "",
+  }));
+  const [companyWebsite, setCompanyWebsite] = useState("");
+
+  useEffect(() => {
+    setValues((current) => ({ ...current, name: user?.full_name || "", email: user?.email || "" }));
+    if (!user) {
+      setContactOptions({ generations: [], transactions: [] });
+      return;
+    }
+    api("/api/contact/options").then(setContactOptions).catch(() => setContactOptions({ generations: [], transactions: [] }));
+  }, [user]);
+
+  function updateValue(key, value) {
+    setValues((current) => ({
+      ...current,
+      [key]: value,
+      ...(key === "subject" ? { generation_id: "", transaction_id: "" } : {}),
+    }));
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
     if (isSubmitting) return;
 
-    const form = event.currentTarget;
     setIsSubmitting(true);
     setFormState({ type: "", message: "" });
     try {
       await api("/api/contact", {
         method: "POST",
-        body: JSON.stringify(Object.fromEntries(new FormData(form).entries())),
+        body: JSON.stringify({
+          ...values,
+          email: user ? undefined : values.email,
+          generation_id: values.generation_id || null,
+          transaction_id: values.transaction_id || null,
+          company_website: companyWebsite,
+        }),
       });
-      form.reset();
-      setFormState({ type: "success", message: "Tin nhắn đã được gửi. Cảm ơn bạn đã liên hệ!" });
+      setValues({ name: user?.full_name || "", email: user?.email || "", subject: "Khác", message: "", generation_id: "", transaction_id: "" });
+      setCompanyWebsite("");
+      setFormState({ type: "success", message: "Tin nhắn đã được gửi thành công. Cảm ơn bạn đã liên hệ với C9Studio!" });
     } catch (error) {
-      setFormState({ type: "error", message: error.message });
+      setFormState({ type: "error", message: error?.message || "Chưa gửi được tin nhắn. Vui lòng thử lại." });
     } finally {
       setIsSubmitting(false);
     }
@@ -188,10 +224,10 @@ export function ContactPage() {
       </div>
       <div className="contact-layout">
         <aside className="contact-aside">
-          <div className="contact-aside-icon" aria-hidden="true">✦</div><h2>Cùng tạo nên điều tuyệt vời</h2>
-          <p>Chia sẻ câu hỏi, phản hồi hoặc ý tưởng của bạn với chúng tôi.</p>
-          <div className="contact-detail"><span className="contact-detail-icon">@</span><div><strong>Email hỗ trợ</strong><span>Gửi lời nhắn qua biểu mẫu bên cạnh</span></div></div>
-          <div className="contact-detail"><span className="contact-detail-icon">◷</span><div><strong>Phản hồi</strong><span>Chúng tôi sẽ liên hệ qua email bạn cung cấp</span></div></div>
+          <div className="contact-aside-icon" aria-hidden="true">✦</div><h2>Hỗ trợ C9Studio</h2>
+          <div className="contact-detail"><span className="contact-detail-icon">◷</span><div><strong>Thời gian phản hồi dự kiến</strong><span>Trong 1 ngày làm việc</span></div></div>
+          <div className="contact-detail"><span className="contact-detail-icon">?</span><div><strong>Câu hỏi thường gặp</strong><Link to="/faq">Xem câu trả lời phổ biến</Link></div></div>
+          <div className="contact-detail"><span className="contact-detail-icon">₫</span><div><strong>Credit &amp; thanh toán</strong><Link to="/billing">Xem giao dịch và gói credit</Link></div></div>
           <div className="contact-decoration" aria-hidden="true" />
         </aside>
         <div className="contact-form-panel">
@@ -206,12 +242,15 @@ export function ContactPage() {
             </div>
           )}
           <form className="contact-form" onSubmit={handleSubmit} aria-busy={isSubmitting}>
+            <div className="contact-honeypot" aria-hidden="true"><label htmlFor="contact-company-website">Website</label><input id="contact-company-website" name="company_website" value={companyWebsite} onChange={(event) => setCompanyWebsite(event.target.value)} tabIndex={-1} autoComplete="off" /></div>
             <div className="contact-form-row">
-              <div className="contact-field"><label htmlFor="contact-name">Họ và tên</label><input id="contact-name" name="name" type="text" placeholder="Nguyễn Văn A" autoComplete="name" maxLength="100" required /></div>
-              <div className="contact-field"><label htmlFor="contact-email">Email</label><input id="contact-email" name="email" type="email" placeholder="you@example.com" autoComplete="email" maxLength="255" required /></div>
+              <div className="contact-field"><label htmlFor="contact-name">Họ và tên</label><input id="contact-name" name="name" type="text" value={values.name} onChange={(event) => updateValue("name", event.target.value)} placeholder="Nguyễn Văn A" autoComplete="name" maxLength="100" required disabled={isSubmitting} /></div>
+              <div className="contact-field"><label htmlFor="contact-email">Email</label><input id="contact-email" name="email" type="email" value={values.email} onChange={(event) => updateValue("email", event.target.value)} placeholder="you@example.com" autoComplete="email" maxLength="255" required={!user} readOnly={Boolean(user)} disabled={isSubmitting} /></div>
             </div>
-            <div className="contact-field"><label htmlFor="contact-subject">Chủ đề</label><input id="contact-subject" name="subject" type="text" placeholder="Bạn muốn trao đổi về điều gì?" maxLength="200" required /></div>
-            <div className="contact-field"><label htmlFor="contact-message">Nội dung</label><textarea id="contact-message" name="message" rows="5" placeholder="Viết lời nhắn của bạn..." maxLength="5000" required /></div>
+            <div className="contact-field"><label htmlFor="contact-subject">Chủ đề</label><select id="contact-subject" name="subject" value={values.subject} onChange={(event) => updateValue("subject", event.target.value)} disabled={isSubmitting}><option>Lỗi tạo nội dung</option><option>Thanh toán &amp; credit</option><option>Tài khoản</option><option>Góp ý</option><option>Khác</option></select></div>
+            {user && values.subject === "Lỗi tạo nội dung" && <div className="contact-field"><label htmlFor="contact-generation">Lượt tạo đính kèm (không bắt buộc)</label><select id="contact-generation" value={values.generation_id} onChange={(event) => updateValue("generation_id", event.target.value)} disabled={isSubmitting}><option value="">Không đính kèm</option>{contactOptions.generations.map((item) => <option key={item.id} value={item.id}>{({ image: "Ảnh", video: "Video", website: "Website" }[item.type] || item.type)} · {item.status} · {new Date(item.created_at).toLocaleString("vi-VN")}</option>)}</select></div>}
+            {user && values.subject === "Thanh toán & credit" && <div className="contact-field"><label htmlFor="contact-transaction">Giao dịch đính kèm (không bắt buộc)</label><select id="contact-transaction" value={values.transaction_id} onChange={(event) => updateValue("transaction_id", event.target.value)} disabled={isSubmitting}><option value="">Không đính kèm</option>{contactOptions.transactions.map((item) => <option key={item.id} value={item.id}>{Number(item.amount).toLocaleString("vi-VN")} {item.currency} · {item.status} · {new Date(item.created_at).toLocaleString("vi-VN")}</option>)}</select></div>}
+            <div className="contact-field"><label htmlFor="contact-message">Nội dung</label><textarea id="contact-message" name="message" rows="5" value={values.message} onChange={(event) => updateValue("message", event.target.value)} placeholder="Viết lời nhắn của bạn..." maxLength="5000" required disabled={isSubmitting} /><small className="contact-message-count" aria-live="polite">{values.message.length}/5000 ký tự</small></div>
             <button className="btn primary contact-submit" type="submit" disabled={isSubmitting}>{isSubmitting ? "Đang gửi..." : "Gửi tin nhắn"} <span aria-hidden="true">→</span></button>
           </form>
         </div>

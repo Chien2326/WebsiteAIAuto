@@ -1,5 +1,6 @@
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -153,8 +154,18 @@ async def _run(function, *args):
 
 
 @router.get("/summary")
-async def dashboard(current_admin: CurrentAdmin, pool: DbPool) -> dict[str, object]:
-    return await _run(admin.summary, pool)
+async def dashboard(
+    current_admin: CurrentAdmin,
+    pool: DbPool,
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+) -> dict[str, object]:
+    today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    end = to_date or today
+    start = from_date or (end - timedelta(days=29))
+    if start > end or (end - start).days > 365:
+        raise HTTPException(422, "Khoảng ngày không hợp lệ (tối đa 366 ngày).")
+    return await _run(admin.summary, pool, start, end)
 
 
 @router.get("/users")
@@ -468,7 +479,8 @@ async def admin_generation_website_preview(
     if html is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy bản xem trước website.")
     return Response(html, media_type="text/html", headers={
-        "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        "X-Frame-Options": "SAMEORIGIN",
+        "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
         "Cache-Control": "private, no-store",
     })
 

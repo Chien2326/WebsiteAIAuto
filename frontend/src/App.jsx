@@ -175,6 +175,7 @@ function Layout({ children }) {
         >
           <span aria-hidden="true">{menuOpen ? "×" : "☰"}</span>
         </button>
+        {menuOpen && <button className="nav-menu-scrim" type="button" aria-label="Đóng menu điều hướng" onClick={() => setMenuOpen(false)} />}
         <nav id="main-navigation" className={`navbar${menuOpen ? " is-open" : ""}`} aria-label="Điều hướng chính" onClick={() => setMenuOpen(false)}>
           {user ? <>
             <Link className={active("/dashboard")} aria-current={location.pathname.startsWith("/dashboard") ? "page" : undefined} to="/dashboard">Trang chủ</Link>
@@ -184,6 +185,9 @@ function Layout({ children }) {
             <Link className={active("/library")} aria-current={location.pathname.startsWith("/library") ? "page" : undefined} to="/library">Thư viện</Link>
             <Link className={active("/news")} aria-current={location.pathname.startsWith("/news") ? "page" : undefined} to="/news">Tin tức</Link>
             {user.role === "admin" && <Link className={active("/admin")} aria-current={location.pathname.startsWith("/admin") ? "page" : undefined} to="/admin">Quản trị</Link>}
+            {typeof user.credits_balance === "number" && (
+              <Link className="nav-drawer-credit" to="/billing">◈ {user.credits_balance} credit</Link>
+            )}
           </> : <>
             <Link className={active("/about")} aria-current={location.pathname.startsWith("/about") ? "page" : undefined} to="/about">Giới thiệu</Link>
             <Link className={active("/news")} aria-current={location.pathname.startsWith("/news") ? "page" : undefined} to="/news">Tin tức</Link>
@@ -191,50 +195,45 @@ function Layout({ children }) {
             <Link className={active("/faq")} aria-current={location.pathname.startsWith("/faq") ? "page" : undefined} to="/faq">Hỏi đáp</Link>
             <Link className={active("/contact")} aria-current={location.pathname.startsWith("/contact") ? "page" : undefined} to="/contact">Liên hệ</Link>
           </>}
-          {user ? (
-            <div className="nav-user-menu" ref={userMenuRef}>
-              <button
-                ref={userMenuTriggerRef}
-                className="nav-user-trigger"
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={userMenuOpen}
-                aria-controls="user-menu"
-                aria-label={`Mở menu tài khoản ${user.full_name || user.email}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setUserMenuOpen((open) => !open);
-                }}
-              >
-                <span className="nav-user-avatar" aria-hidden="true">
-                  {(user.full_name || user.email || "U")
-                    .trim()
-                    .split(/\s+/)
-                    .map((part) => part.charAt(0))
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()}
-                </span>
-                <span className="nav-user-name">{user.full_name || user.email}</span>
-                <svg className="nav-user-chevron" viewBox="0 0 14 14" aria-hidden="true">
-                  <path d="m3.5 5.25 3.5 3.5 3.5-3.5" />
-                </svg>
-              </button>
-              {userMenuOpen && <div id="user-menu" className="nav-user-dropdown" role="menu">
-                <Link role="menuitem" to="/account" onClick={() => setUserMenuOpen(false)}>Cài đặt</Link>
-                <button role="menuitem" type="button" onClick={handleLogout}>Đăng xuất</button>
-              </div>}
-              {typeof user.credits_balance === "number" && (
-                <Link className="nav-credits" to="/billing" title="Số credit còn lại · Lịch sử giao dịch">◈ {user.credits_balance} credit</Link>
-              )}
-            </div>
-          ) : (
-            <>
+          {!user && <>
               <Link to="/login">Đăng nhập</Link>
               <Link className="nav-register" to="/register">Đăng ký</Link>
-            </>
-          )}
+          </>}
         </nav>
+        {user && <div className="nav-user-menu" ref={userMenuRef}>
+          <button
+            ref={userMenuTriggerRef}
+            className="nav-user-trigger"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={userMenuOpen}
+            aria-controls="user-menu"
+            aria-label={`Mở menu tài khoản ${user.full_name || user.email}`}
+            onClick={() => setUserMenuOpen((open) => !open)}
+          >
+            <span className="nav-user-avatar" aria-hidden="true">
+              {(user.full_name || user.email || "U")
+                .trim()
+                .split(/\s+/)
+                .map((part) => part.charAt(0))
+                .join("")
+                .slice(0, 2)
+                .toUpperCase()}
+            </span>
+            <span className="nav-user-name">{user.full_name || user.email}</span>
+            <svg className="nav-user-chevron" viewBox="0 0 14 14" aria-hidden="true">
+              <path d="m3.5 5.25 3.5 3.5 3.5-3.5" />
+            </svg>
+          </button>
+          {userMenuOpen && <div id="user-menu" className="nav-user-dropdown" role="menu">
+            <Link role="menuitem" to="/account" onClick={() => setUserMenuOpen(false)}>Cài đặt</Link>
+            {typeof user.credits_balance === "number" && <Link className="nav-mobile-credit" role="menuitem" to="/billing" onClick={() => setUserMenuOpen(false)}>◈ {user.credits_balance} credit</Link>}
+            <button role="menuitem" type="button" onClick={handleLogout}>Đăng xuất</button>
+          </div>}
+          {typeof user.credits_balance === "number" && (
+            <Link className="nav-credits" to="/billing" title="Số credit còn lại · Lịch sử giao dịch">◈ {user.credits_balance} credit</Link>
+          )}
+        </div>}
       </header>
       <VerifyEmailBanner />
       <div id="main-content" tabIndex="-1">{children}</div>
@@ -267,7 +266,7 @@ function Layout({ children }) {
         </div>
         <div className="site-footer-bottom">© {new Date().getFullYear()} C9Studio. Nội dung do AI tạo có thể chưa chính xác; hãy kiểm tra trước khi sử dụng.</div>
       </footer>
-      {!location.pathname.startsWith("/admin") && <ChatWidget className={location.pathname === "/library" ? "is-library-inline" : location.pathname === "/news" || location.pathname.startsWith("/news/") ? "is-news-inline" : location.pathname === "/image" ? "is-image-inline" : location.pathname === "/video" ? "is-video-inline" : location.pathname === "/website" ? "is-website-inline" : ""} />}
+      {!location.pathname.startsWith("/admin") && <ChatWidget className={location.pathname === "/library" || location.pathname === "/billing" || location.pathname === "/sites" ? "is-library-inline" : location.pathname === "/news" || location.pathname.startsWith("/news/") ? "is-news-inline" : location.pathname === "/image" ? "is-image-inline" : location.pathname === "/video" ? "is-video-inline" : location.pathname === "/website" ? "is-website-inline" : location.pathname === "/contact" ? "is-contact-inline" : ""} />}
     </>
   );
 }

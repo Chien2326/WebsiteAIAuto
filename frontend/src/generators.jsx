@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./auth-context.js";
 import { api } from "./api.js";
+import { useTitle } from "./content.jsx";
 import { useGenerationJob } from "./jobs.js";
 import { ModelPicker, useModelSelection } from "./model-picker.jsx";
 
@@ -63,6 +64,7 @@ function InspirationCards({ items, onSelect, video = false }) {
 }
 
 export function ImageGenerator() {
+  useTitle("Tạo hình ảnh");
   const promptRef = useRef(null);
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState("Điện ảnh");
@@ -171,6 +173,7 @@ const videoIdeas = [
   ["Trạm không gian", "Khoa học viễn tưởng · 1:1", "Một trạm không gian lặng lẽ trôi giữa những vì sao, máy quay tiến gần cửa sổ phát sáng, phong cách điện ảnh", "inspiration-space", "", "1:1"],
 ];
 export function VideoGenerator() {
+ useTitle("Tạo video");
  const promptRef=useRef(null), submitLock=useRef(false);
  const [prompt,setPrompt]=useState(""), [inputError,setInputError]=useState(""), [ratio,setRatio]=useState("16:9"), [duration,setDuration]=useState(5), [audioEnabled,setAudioEnabled]=useState(true), [audioStyle,setAudioStyle]=useState("auto"), [voiceLanguage,setVoiceLanguage]=useState("vi"), [voiceStyle,setVoiceStyle]=useState("female_warm"), [narration,setNarration]=useState("");
  const [toast,setToast]=useToast(), {model,setModel}=useModelSelection("video"), {config,user}=useAuth();
@@ -205,8 +208,9 @@ export function VideoGenerator() {
     <div className={`video-stage${videoUrl?" is-complete":""}`} data-ratio={ratio}>{videoUrl?<video className="generated-video" src={videoUrl} controls playsInline aria-label="Video MP4 đã tạo"/>:busy?<div className="video-generation-loading" role="status"><span className="video-generation-spinner"/><JobProgress label={statusLabel} fallback="Đang tạo video…"/></div>:generationError?<div className="video-preview-error" role="alert"><strong>Không tạo được video</strong><span>{generationError}</span><button type="button" onClick={()=>createVideo()} disabled={insufficientCredits||videoCost==null}>Thử lại</button></div>:<div className="video-ai-placeholder"><span>ẢNH MINH HỌA</span><strong>{prompt.trim()||"Mô tả ý tưởng video của bạn"}</strong></div>}</div>
     {videoUrl&&<div className="video-preview-actions"><a className="video-download" href={`/api/generations/${job.id}/assets/${job.assets[0].id}?download=1`} download="C9Studio-video.mp4">↓ Tải video</a><button type="button" className="video-download" disabled={busy||insufficientCredits||videoCost==null} onClick={()=>createVideo()}>Tạo lại</button></div>}
     <div className="video-preview-caption"><div className="preview-caption-icon video-caption-icon">▶</div><div><strong>{videoUrl?"Video đã tạo":pending?"Tác vụ đang chạy":"Video của bạn"}</strong><p>{videoUrl?"Video MP4 đã sẵn sàng để phát và tải xuống.":pending?"Bạn có thể rời trang; trạng thái sẽ được khôi phục khi quay lại.":"Mô tả cảnh, hành động và chuyển động camera."}</p></div><span className="preview-ratio">{ratio}</span></div>
-    <section className="video-inspiration" id="video-inspiration"><div className="video-inspiration-heading"><h2>Gợi ý mô tả</h2><p>Chọn một ý tưởng để điền vào biểu mẫu.</p></div><InspirationCards items={videoIdeas} video onSelect={selectIdea}/></section>
    </section>
-  </div><div className={`image-toast${toast?" is-visible":""}`} role="status">{toast}</div>
+  </div>
+  <section className="video-inspiration" id="video-inspiration"><div className="video-inspiration-heading"><h2>Gợi ý mô tả</h2><p>Chọn một ý tưởng để điền vào biểu mẫu.</p></div><InspirationCards items={videoIdeas} video onSelect={selectIdea}/></section>
+  <div className={`image-toast${toast?" is-visible":""}`} role="status">{toast}</div>
  </section>;
 }

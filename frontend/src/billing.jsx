@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "./api.js";
 import { useAuth } from "./auth-context.js";
+import { useTitle } from "./content.jsx";
 
 const vnd = (value) => `${Number(value).toLocaleString("vi-VN")}đ`;
 const formatDate = (value) =>
@@ -13,7 +14,7 @@ const STATUS = {
   canceled: ["Đã hủy", "failed"],
   refunded: ["Đã hoàn tiền", "failed"],
 };
-const GATEWAY_NAMES = { vnpay: "VNPay", momo: "MoMo", payos: "payOS", mock: "Thanh toán thử" };
+const GATEWAY_NAMES = { payos: "payOS", mock: "Thanh toán thử" };
 const LEDGER_TYPES = {
   bonus: "Tặng khi đăng ký",
   topup: "Mua credit",
@@ -266,9 +267,11 @@ export function MockCheckoutPage() {
 }
 
 export function BillingPage() {
+  useTitle("Credit & thanh toán");
   const { user } = useAuth();
   const [payments, setPayments] = useState(null);
   const [ledger, setLedger] = useState(null);
+  const [ledgerVisible, setLedgerVisible] = useState(20);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -279,6 +282,9 @@ export function BillingPage() {
       })
       .catch((requestError) => setError(requestError.message));
   }, []);
+
+  const visibleLedger = ledger ? ledger.slice(0, ledgerVisible) : [];
+  const remainingLedger = ledger ? Math.max(0, ledger.length - visibleLedger.length) : 0;
 
   return <section className="dashboard library-page">
     <div className="admin-page-heading">
@@ -293,31 +299,40 @@ export function BillingPage() {
 
     <h2 className="billing-heading">Giao dịch</h2>
     {payments?.length === 0 && <p className="site-hint">Bạn chưa mua credit lần nào.</p>}
-    {payments?.length > 0 && <div className="data-table-wrap"><table className="data-table">
+    {payments?.length > 0 && <div className="data-table-wrap billing-payments-wrap"><table className="data-table billing-payments-table">
       <thead><tr><th>Thời gian</th><th>Gói</th><th>Số tiền</th><th>Phương thức</th><th>Trạng thái</th><th /></tr></thead>
       <tbody>{payments.map((item) => (
         <tr key={item.id}>
-          <td>{formatDate(item.created_at)}</td>
-          <td>{item.package_name} · {item.credits} credit</td>
-          <td>{vnd(item.amount)}</td>
-          <td>{GATEWAY_NAMES[item.gateway] || item.gateway}</td>
-          <td><StatusBadge status={item.status} /></td>
-          <td><Link to={`/payments/${item.id}`}>Chi tiết</Link></td>
+          <td data-label="Thời gian">{formatDate(item.created_at)}</td>
+          <td data-label="Gói">{item.package_name} · {item.credits} credit</td>
+          <td data-label="Số tiền">{vnd(item.amount)}</td>
+          <td data-label="Phương thức">{GATEWAY_NAMES[item.gateway] || item.gateway}</td>
+          <td data-label="Trạng thái"><StatusBadge status={item.status} /></td>
+          <td data-label="Thao tác"><Link to={`/payments/${item.id}`}>Chi tiết</Link></td>
         </tr>
       ))}</tbody>
     </table></div>}
 
     <h2 className="billing-heading">Biến động credit</h2>
     {ledger?.length === 0 && <p className="site-hint">Chưa có biến động nào.</p>}
-    {ledger?.length > 0 && <div className="data-table-wrap"><table className="data-table">
-      <thead><tr><th>Thời gian</th><th>Loại</th><th className="is-number">Credit</th></tr></thead>
-      <tbody>{ledger.map((item) => (
-        <tr key={item.id}>
-          <td>{formatDate(item.created_at)}</td>
-          <td>{LEDGER_TYPES[item.type] || item.type}</td>
-          <td className={`is-number ${item.amount > 0 ? "is-positive" : "is-negative"}`}>{item.amount > 0 ? `+${item.amount}` : item.amount}</td>
-        </tr>
-      ))}</tbody>
-    </table></div>}
+    {ledger?.length > 0 && <>
+      <div className="data-table-wrap"><table className="data-table">
+        <thead><tr><th>Thời gian</th><th>Loại</th><th className="is-number">Credit</th></tr></thead>
+        <tbody>{visibleLedger.map((item) => (
+          <tr key={item.id}>
+            <td>{formatDate(item.created_at)}</td>
+            <td>{LEDGER_TYPES[item.type] || item.type}</td>
+            <td className={`is-number ${item.amount > 0 ? "is-positive" : "is-negative"}`}>{item.amount > 0 ? `+${item.amount}` : item.amount}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      {remainingLedger > 0 && (
+        <div className="library-more">
+          <button type="button" className="library-filter" onClick={() => setLedgerVisible((count) => count + 25)}>
+            Xem thêm ({remainingLedger} dòng)
+          </button>
+        </div>
+      )}
+    </>}
   </section>;
 }

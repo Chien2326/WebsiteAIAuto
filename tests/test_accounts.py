@@ -22,7 +22,7 @@ class EmailTemplateTests(unittest.TestCase):
         self.assertNotIn("<script>", email.html)
         self.assertIn("&lt;script&gt;", email.html)
         self.assertIn("https://x/verify?token=abc", email.text)
-        receipt = email_templates.payment_receipt("a@example.com", evil, evil, 110, 100000, "VNPay", "id-1", "10:00 13/11/2026")
+        receipt = email_templates.payment_receipt("a@example.com", evil, evil, 110, 100000, "payOS", "id-1", "10:00 13/11/2026")
         self.assertNotIn("<script>", receipt.html)
         self.assertIn("100.000đ", receipt.subject)
 
