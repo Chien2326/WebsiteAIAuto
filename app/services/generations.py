@@ -352,7 +352,7 @@ def _fail_generation(
                 reserved.user_id,
                 reserved.id,
                 row[0],
-                "Refund for a failed generation",
+                "Hoàn credit do tạo nội dung thất bại",
             )
             logger.warning(
                 "Generation %s failed with code %s; refunded %s credits",

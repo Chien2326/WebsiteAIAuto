@@ -138,6 +138,58 @@ class RendererTests(unittest.TestCase):
         self.assertIn('<img src="hero.jpg"', html)
         self.assertNotIn('class="orb"', html)
 
+    def test_dynamic_blocks_and_design_system_render_safely(self) -> None:
+        site = spec(
+            blocks=[
+                {
+                    "id": "stats-1",
+                    "type": "stats",
+                    "variant": "banner",
+                    "title": "Con số nổi bật",
+                    "items": [{"title": "Khách hàng", "value": "500+", "description": "Toàn quốc", "badge": ""}],
+                },
+                {
+                    "id": "pricing-1",
+                    "type": "pricing",
+                    "variant": "menu",
+                    "title": "Thực đơn",
+                    "items": [{"title": "Cà phê sữa", "value": "39.000đ", "description": "Rang mộc", "badge": ""}],
+                },
+                {
+                    "id": "quote-1",
+                    "type": "quote",
+                    "variant": "accent",
+                    "body": XSS,
+                    "author": "Người sáng lập",
+                    "role": "CEO",
+                },
+                {
+                    "id": "cta-1",
+                    "type": "cta",
+                    "variant": "minimal",
+                    "title": "Bắt đầu ngay",
+                    "subtitle": "Liên hệ nhận tư vấn",
+                    "cta": "Gọi ngay",
+                },
+            ]
+        )
+        theme = Theme(
+            palette="night",
+            style="agency",
+            hero_layout="full_bleed",
+            font_pair="mono",
+            surface="brutal",
+            radius="pill",
+        )
+        html = render_site(site, theme, "hero.jpg")
+        self.assertIn('class="theme-agency hero-full_bleed surface-brutal"', html)
+        self.assertIn('class="stats-banner"', html)
+        self.assertIn('class="price-menu"', html)
+        self.assertIn('class="quote-accent"', html)
+        self.assertIn('class="cta-box is-minimal"', html)
+        self.assertNotIn("<script", html)
+        self.assertIn("&lt;script&gt;", html)
+
 
 class BundleTests(unittest.TestCase):
     def test_bundle_is_standalone(self) -> None:

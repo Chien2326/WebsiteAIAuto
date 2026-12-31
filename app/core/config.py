@@ -75,19 +75,6 @@ if APP_ENV == "production" and DATABASE_URL is None:
 # Public origin of this app, used to build gateway return/notification URLs.
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").strip().rstrip("/")
 
-VNPAY_TMN_CODE = os.getenv("VNPAY_TMN_CODE", "").strip() or None
-VNPAY_HASH_SECRET = os.getenv("VNPAY_HASH_SECRET", "").strip() or None
-VNPAY_PAYMENT_URL = os.getenv(
-    "VNPAY_PAYMENT_URL", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
-).strip()
-
-MOMO_PARTNER_CODE = os.getenv("MOMO_PARTNER_CODE", "").strip() or None
-MOMO_ACCESS_KEY = os.getenv("MOMO_ACCESS_KEY", "").strip() or None
-MOMO_SECRET_KEY = os.getenv("MOMO_SECRET_KEY", "").strip() or None
-MOMO_ENDPOINT = os.getenv(
-    "MOMO_ENDPOINT", "https://test-payment.momo.vn/v2/gateway/api/create"
-).strip()
-
 PAYOS_CLIENT_ID = os.getenv("PAYOS_CLIENT_ID", "").strip() or None
 PAYOS_API_KEY = os.getenv("PAYOS_API_KEY", "").strip() or None
 PAYOS_CHECKSUM_KEY = os.getenv("PAYOS_CHECKSUM_KEY", "").strip() or None

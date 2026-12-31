@@ -7,7 +7,7 @@ import { useTitle } from "./content.jsx";
 function AuthCard({ eyebrow, title, intro, children }) {
   return <section className="dashboard login-page">
     <div className="login-card">
-      <div className="login-brand-mark" aria-hidden="true">W</div>
+      <div className="login-brand-mark" aria-hidden="true">C9</div>
       <span className="login-eyebrow">{eyebrow}</span>
       <h1>{title}</h1>
       {intro && <p className="login-intro">{intro}</p>}
@@ -399,6 +399,22 @@ export function AccountPage() {
     return () => window.removeEventListener("hashchange", syncHash);
   }, []);
 
+  useEffect(() => {
+    if (!info) return undefined;
+    const ids = ["#ho-so", "#bao-mat", "#du-lieu"];
+    const onScroll = () => {
+      let current = ids[0];
+      for (const id of ids) {
+        const el = document.querySelector(id);
+        if (el && el.getBoundingClientRect().top <= 160) current = id;
+      }
+      setActiveSection(current);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [info]);
+
   async function run(key, setState, action, success) {
     setBusy(key);
     setState(null);
@@ -452,7 +468,7 @@ export function AccountPage() {
       <div className="account-content">
     <section id="ho-so" className="account-section">
       <div className="account-profile-summary">
-        <div className="account-avatar" aria-hidden="true">{(info.full_name || info.email || "C").trim().charAt(0).toUpperCase()}</div>
+        <div className="account-avatar" aria-hidden="true">{(info.full_name || info.email || "C").trim().split(/\s+/).map((part) => part.charAt(0)).join("").slice(0, 2).toUpperCase()}</div>
         <div><strong>{info.full_name || "Chưa đặt tên"}</strong><span>Thành viên từ {new Date(info.created_at).toLocaleDateString("vi-VN")}</span></div>
         <div className="account-credit"><strong>{info.credits_balance} credit</strong><Link className="btn secondary" to="/billing">Nạp credit</Link></div>
       </div>

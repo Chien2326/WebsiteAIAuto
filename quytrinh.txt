@@ -163,7 +163,7 @@ App.jsx dinh nghia cac route chinh:
 3. generation thanh cong hoac hoan mot phan credit thi frontend cap nhat so credit hien tai.
 4. generation that bai hoac bi giat doan thi server hoan lai toan bo/phan credit lien quan.
 5. BillingPage trong frontend/src/billing.jsx goi API trong app/api/payments.py.
-6. Backend ho tro VNPay, MoMo, PayOS hoac payment mock trong moi truong development.
+6. Backend ho tro payOS hoac payment mock trong moi truong development.
 7. Sau khi cong thanh toan tra ve, payment callback kiem tra/chot giao dich va cong credit.
 
 10. LINH VUC ADMIN

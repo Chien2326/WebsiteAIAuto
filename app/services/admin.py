@@ -2,7 +2,8 @@
 
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from psycopg_pool import ConnectionPool
 
@@ -26,38 +27,51 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
-def summary(pool: ConnectionPool) -> dict[str, object]:
+def summary(pool: ConnectionPool, from_date: date | None = None, to_date: date | None = None) -> dict[str, object]:
+    today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    to_date = to_date or today
+    from_date = from_date or (to_date - timedelta(days=29))
+    days_count = (to_date - from_date).days + 1
+    if from_date > to_date or days_count > 366:
+        raise AdminError(422, "Khoảng ngày không hợp lệ (tối đa 366 ngày).")
+    previous_to = from_date - timedelta(days=1)
+    previous_from = previous_to - timedelta(days=days_count - 1)
+    local_tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    start_ts = datetime.combine(from_date, datetime.min.time(), local_tz).astimezone(timezone.utc)
+    end_ts = datetime.combine(to_date + timedelta(days=1), datetime.min.time(), local_tz).astimezone(timezone.utc)
+    previous_start_ts = datetime.combine(previous_from, datetime.min.time(), local_tz).astimezone(timezone.utc)
     with pool.connection() as connection:
         users = connection.execute(
             """
             SELECT count(*),
-                   count(*) FILTER (WHERE created_at > CURRENT_TIMESTAMP - interval '7 days'),
+                   count(*) FILTER (WHERE created_at >= %s AND created_at < %s),
                    count(*) FILTER (WHERE NOT is_active)
             FROM users WHERE deleted_at IS NULL
-            """
+            """, (start_ts, end_ts)
         ).fetchone()
         by_type = connection.execute(
             """
             SELECT type,
-                   count(*) FILTER (WHERE status = 'completed'),
-                   count(*) FILTER (WHERE status = 'failed'),
-                   count(*) FILTER (WHERE status IN ('completed', 'failed')),
-                   COALESCE(sum(cost_credits) FILTER (WHERE status = 'completed'), 0)
+                   count(*) FILTER (WHERE status = 'completed' AND created_at >= %s),
+                   count(*) FILTER (WHERE status = 'failed' AND created_at >= %s),
+                   count(*) FILTER (WHERE status IN ('completed', 'failed') AND created_at >= %s),
+                   COALESCE(sum(cost_credits) FILTER (WHERE status = 'completed' AND created_at >= %s), 0),
+                   count(*) FILTER (WHERE status = 'completed' AND created_at >= %s AND created_at < %s)
             FROM ai_generations
-            WHERE created_at > CURRENT_TIMESTAMP - interval '30 days'
+            WHERE created_at >= %s AND created_at < %s
             GROUP BY type
-            """
+            """, (start_ts, start_ts, start_ts, start_ts, previous_start_ts, start_ts, previous_start_ts, end_ts)
         ).fetchall()
         error_reasons = connection.execute(
             """
             SELECT COALESCE(error_code, 'UNKNOWN'), count(*)
             FROM ai_generations
             WHERE status = 'failed'
-              AND created_at > CURRENT_TIMESTAMP - interval '30 days'
+              AND created_at >= %s AND created_at < %s
             GROUP BY COALESCE(error_code, 'UNKNOWN')
             ORDER BY count(*) DESC, COALESCE(error_code, 'UNKNOWN')
             LIMIT 5
-            """
+            """, (start_ts, end_ts)
         ).fetchall()
         daily = connection.execute(
             """
@@ -67,38 +81,30 @@ def summary(pool: ConnectionPool) -> dict[str, object]:
                    count(g.id) FILTER (WHERE g.status = 'completed' AND g.type = 'video'),
                    count(g.id) FILTER (WHERE g.status = 'completed' AND g.type = 'website')
             FROM generate_series(
-                date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '13 days',
-                date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh'),
+                %s::date,
+                %s::date,
                 interval '1 day'
             ) AS day
             LEFT JOIN ai_generations AS g
-              ON date_trunc('day', g.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = day
+              ON g.created_at >= day AT TIME ZONE 'Asia/Ho_Chi_Minh'
+             AND g.created_at < (day + interval '1 day') AT TIME ZONE 'Asia/Ho_Chi_Minh'
             GROUP BY day ORDER BY day
-            """
+            """, (from_date, to_date)
         ).fetchall()
         revenue_daily = connection.execute(
             """
             SELECT to_char(day, 'YYYY-MM-DD'), COALESCE(sum(t.amount), 0)
             FROM generate_series(
-                date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '29 days',
-                date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh'), interval '1 day'
+                %s::date,
+                %s::date, interval '1 day'
             ) AS day
             LEFT JOIN transactions t
-              ON date_trunc('day', t.updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = day
+              ON t.updated_at >= day AT TIME ZONE 'Asia/Ho_Chi_Minh'
+             AND t.updated_at < (day + interval '1 day') AT TIME ZONE 'Asia/Ho_Chi_Minh'
              AND t.status = 'succeeded'
              AND t.gateway <> 'mock'
             GROUP BY day ORDER BY day
-            """
-        ).fetchall()
-        revenue_monthly = connection.execute(
-            """
-            SELECT to_char(month, 'YYYY-MM'), COALESCE(sum(t.amount), 0)
-            FROM generate_series(date_trunc('month', now()) - interval '11 months',
-                                 date_trunc('month', now()), interval '1 month') month
-            LEFT JOIN transactions t
-              ON date_trunc('month', t.updated_at) = month AND t.status = 'succeeded' AND t.gateway <> 'mock'
-            GROUP BY month ORDER BY month
-            """
+            """, (from_date, to_date)
         ).fetchall()
         performance = connection.execute(
             """
@@ -108,44 +114,51 @@ def summary(pool: ConnectionPool) -> dict[str, object]:
                    COALESCE(avg(EXTRACT(EPOCH FROM (completed_at - started_at)))
                        FILTER (WHERE status = 'completed' AND started_at IS NOT NULL), 0)
             FROM ai_generations
-            WHERE created_at > CURRENT_TIMESTAMP - interval '30 days'
-            """
+            WHERE created_at >= %s AND created_at < %s
+            """, (start_ts, end_ts)
         ).fetchone()
         payments = connection.execute(
             """
             SELECT COALESCE(sum(amount) FILTER (
                        WHERE status = 'succeeded'
                          AND gateway <> 'mock'
-                         AND updated_at > CURRENT_TIMESTAMP - interval '30 days'), 0),
+                         AND updated_at >= %s AND updated_at < %s), 0),
                    count(*) FILTER (WHERE status = 'succeeded'
                          AND gateway <> 'mock'
-                         AND updated_at > CURRENT_TIMESTAMP - interval '30 days'),
+                         AND updated_at >= %s AND updated_at < %s),
                    count(*) FILTER (WHERE status = 'pending' AND gateway <> 'mock')
+                   , COALESCE(sum(amount) FILTER (WHERE status = 'succeeded' AND gateway <> 'mock' AND updated_at >= %s AND updated_at < %s), 0)
+                   , count(*) FILTER (WHERE status = 'succeeded' AND gateway <> 'mock' AND updated_at >= %s AND updated_at < %s)
             FROM transactions
-            """
+            """, (start_ts, end_ts, start_ts, end_ts, previous_start_ts, start_ts, previous_start_ts, start_ts)
         ).fetchone()
         open_contacts = connection.execute(
             "SELECT count(*) FROM contact_messages WHERE handled_at IS NULL"
         ).fetchone()[0]
+    generations = {
+        row[0]: {"completed": row[1], "failed": row[2], "total": row[3], "credits": row[4], "previous_completed": row[5] if len(row) > 5 else 0} for row in by_type
+    }
     return {
-        "users": {"total": users[0], "new_7d": users[1], "locked": users[2]},
-        "generations_30d": {
-            row[0]: {"completed": row[1], "failed": row[2], "total": row[3], "credits": row[4]} for row in by_type
-        },
+        "users": {"total": users[0], "new_in_range": users[1], "locked": users[2]},
+        "from": from_date.isoformat(), "to": to_date.isoformat(),
+        "previous_from": previous_from.isoformat(), "previous_to": previous_to.isoformat(),
+        "days": days_count,
+        "generations": generations,
         "error_reasons": [{"code": row[0], "count": row[1]} for row in error_reasons],
         "daily_generations": [
             {"day": row[0], "count": row[1], "image": row[2], "video": row[3], "website": row[4]}
             for row in daily
         ],
         "revenue_daily": [{"day": row[0], "amount": float(row[1])} for row in revenue_daily],
-        "revenue_monthly": [{"month": row[0], "amount": float(row[1])} for row in revenue_monthly],
         "performance": {
             "completed": performance[0], "failed": performance[1], "total": performance[2],
             "success_rate": round(performance[0] * 100 / performance[2], 1) if performance[2] else 0,
             "avg_processing_seconds": round(float(performance[3]), 1),
         },
-        "revenue_30d": float(payments[0]),
-        "payments_30d": payments[1],
+        "revenue": float(payments[0]),
+        "payments": payments[1],
+        "previous_revenue": float(payments[3]) if len(payments) > 3 else 0,
+        "previous_payments": payments[4] if len(payments) > 4 else 0,
         "pending_payments": payments[2],
         "open_contacts": open_contacts,
     }
@@ -523,7 +536,8 @@ def list_contacts(
         rows = connection.execute(
             f"""
             SELECT c.id, c.name, c.email, c.subject, c.message, c.created_at, c.handled_at,
-                   c.reply_message, c.replied_at,
+                   c.reply_message, c.replied_at, c.user_id::text,
+                   c.generation_id::text, c.transaction_id::text,
                    (SELECT u.id::text FROM users u WHERE u.deleted_at IS NULL
                     AND lower(u.email) = lower(c.email) LIMIT 1)
             FROM contact_messages c
@@ -544,7 +558,11 @@ def list_contacts(
             "handled_at": _iso(row[6]),
             "reply_message": row[7],
             "replied_at": _iso(row[8]),
-            "matched_user_id": row[9],
+            "sender_verified": row[9] is not None,
+            "user_id": row[9],
+            "generation_id": row[10],
+            "transaction_id": row[11],
+            "matched_user_id": row[12],
         }
         for row in rows
     ], total
@@ -763,7 +781,7 @@ def list_generations(
 ) -> tuple[list[dict[str, object]], int]:
     conditions = [
         "(%s::text IS NULL OR g.type=%s)",
-        "(%s::text IS NULL OR (g.status='failed' AND g.error_code=%s))",
+        "(%s::text IS NULL OR (g.status='failed' AND COALESCE(g.error_code, 'UNKNOWN')=%s))",
         "(%s::text IS NULL OR COALESCE(m.name, g.settings->>'model', '') ILIKE %s OR g.settings->>'model' ILIKE %s)",
         "(%s::text IS NULL OR u.email ILIKE %s)",
     ]

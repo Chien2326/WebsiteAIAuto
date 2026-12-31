@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "./api.js";
+import { useTitle } from "./content.jsx";
 import { isPending } from "./jobs.js";
 
 const PAGE_SIZE = 24;
@@ -76,6 +77,7 @@ function GenerationCard({ item, onDeleted }) {
 }
 
 export function LibraryPage() {
+  useTitle("Thư viện");
   const [searchParams, setSearchParams] = useSearchParams();
   const statusFilter = STATUS_FILTERS.some(([value]) => value === searchParams.get("status")) ? searchParams.get("status") : "completed";
   const typeFilter = TYPE_FILTERS.some(([value]) => value === (searchParams.get("type") || "")) ? (searchParams.get("type") || "") : "";
@@ -134,7 +136,7 @@ export function LibraryPage() {
     <div className="library-filters library-type-filters" role="tablist" aria-label="Lọc theo loại nội dung">{TYPE_FILTERS.map(([value, label]) => <button key={value || "all-types"} type="button" role="tab" aria-selected={typeFilter === value} className={`library-filter${typeFilter === value ? " is-selected" : ""}`} onClick={() => updateParams({ type: value })}>{label}</button>)}</div>
     <div className="library-filters" role="tablist" aria-label="Lọc theo trạng thái">{STATUS_FILTERS.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={statusFilter === value} className={`library-filter${statusFilter === value ? " is-selected" : ""}`} onClick={() => updateParams({ status: value })}>{label}</button>)}</div>
     {error && <div className="login-error" role="alert"><p>{error}</p><button type="button" onClick={() => { setError(""); setLoading(true); load(null).then((page) => { setItems(page.items); setNextBefore(page.next_before); }).catch((e) => setError(e.message)).finally(() => setLoading(false)); }}>Thử lại</button></div>}
-    {!loading && !error && items.length === 0 && <div className="library-empty"><p>{search ? "Không tìm thấy tác phẩm phù hợp." : "Chưa có tác phẩm ở trạng thái này."}</p><Link className="btn primary" to="/dashboard">Bắt đầu sáng tạo</Link></div>}
+    {!loading && !error && items.length === 0 && <div className="library-empty"><p>{search ? "Không tìm thấy tác phẩm phù hợp." : (statusFilter && statusFilter !== "all" ? "Chưa có tác phẩm ở trạng thái này." : "Bạn chưa tạo tác phẩm nào.")}</p><Link className="btn primary" to="/dashboard">Bắt đầu sáng tạo</Link></div>}
     <div className="library-grid">{items.map((item) => <GenerationCard key={item.id} item={item} onDeleted={(id) => setItems((current) => current.filter((entry) => entry.id !== id))} />)}</div>
     {loading && <div className="library-skeleton" role="status" aria-label="Đang tải tác phẩm">{[0, 1, 2].map((item) => <div className="library-skeleton-card" key={item} aria-hidden="true"><i /><span /><span /></div>)}</div>}
     {!loading && nextBefore && <div className="library-more"><button type="button" className="library-filter" onClick={loadMore}>Xem thêm</button></div>}

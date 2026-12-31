@@ -37,7 +37,9 @@ class ChatPayload(BaseModel):
 
 @router.post("")
 async def chat(payload: ChatPayload, request: Request) -> dict[str, str]:
-    enforce(chat_limiter, f"ip:{client_ip(request)}", "Báº¡n Ä‘Ã£ gá»­i quÃ¡ nhiá»u tin nháº¯n. HÃ£y thá»­ láº¡i sau Ã­t phÃºt.")
+    session_user_id = request.session.get("user_id")
+    limiter_key = f"user:{session_user_id}" if isinstance(session_user_id, str) else f"ip:{client_ip(request)}"
+    enforce(chat_limiter, limiter_key, "Báº¡n Ä‘Ã£ gá»­i quÃ¡ nhiá»u tin nháº¯n. HÃ£y thá»­ láº¡i sau Ã­t phÃºt.")
     messages = [item.model_dump() for item in payload.messages]
     try:
         pool = getattr(request.app.state, "db_pool", None)

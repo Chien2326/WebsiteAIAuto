@@ -2,6 +2,7 @@
 
 import unittest
 from contextlib import contextmanager
+from datetime import date
 
 from app.services import admin
 
@@ -39,18 +40,40 @@ class FakePool:
 
 
 class AdminSummaryTests(unittest.TestCase):
+    def test_one_day_range_includes_full_hcm_day_and_empty_series_are_returned(self):
+        pool = FakePool([
+            FakeCursor(row=(1, 0, 0)), FakeCursor(rows=[]), FakeCursor(rows=[]),
+            FakeCursor(rows=[]), FakeCursor(rows=[]),
+            FakeCursor(row=(0, 0, 0, 0)), FakeCursor(row=(0, 0, 0, 0, 0)), FakeCursor(row=(0,)),
+        ])
+        result = admin.summary(pool, date(2026, 12, 21), date(2026, 12, 21))
+        self.assertEqual(result["days"], 1)
+        self.assertEqual(result["daily_generations"], [])
+        generation_query, params = pool.connection_obj.queries[3]
+        self.assertIn("generate_series", generation_query)
+        self.assertEqual(params, (date(2026, 12, 21), date(2026, 12, 21)))
+        self.assertIn("g.created_at >=", generation_query)
+        self.assertIn("g.created_at <", generation_query)
+
+    def test_rejects_reversed_and_overlong_ranges_before_querying(self):
+        for start, end in ((date(2026, 12, 2), date(2026, 12, 1)), (date(2025, 12, 21), date(2026, 12, 22))):
+            pool = FakePool([])
+            with self.assertRaises(admin.AdminError):
+                admin.summary(pool, start, end)
+            self.assertEqual(pool.connection_obj.queries, [])
+
     def test_summary_counts_only_terminal_generations_and_returns_top_error_codes(self):
         pool = FakePool([
             FakeCursor(row=(12, 2, 0)),
             FakeCursor(rows=[("image", 4, 2, 6, 12), ("video", 0, 0, 0, 0), ("website", 1, 0, 1, 10)]),
             FakeCursor(rows=[("PROVIDER_UNAVAILABLE", 2), ("SYSTEM_ERROR", 1)]),
-            FakeCursor(rows=[]), FakeCursor(rows=[]), FakeCursor(rows=[]),
+            FakeCursor(rows=[]), FakeCursor(rows=[]),
             FakeCursor(row=(5, 3, 8, 12.5)), FakeCursor(row=(100000, 4, 1)), FakeCursor(row=(0,)),
         ])
         result = admin.summary(pool)
-        self.assertEqual(result["generations_30d"]["image"]["completed"], 4)
-        self.assertEqual(result["generations_30d"]["image"]["failed"], 2)
-        self.assertEqual(result["generations_30d"]["image"]["total"], 6)
+        self.assertEqual(result["generations"]["image"]["completed"], 4)
+        self.assertEqual(result["generations"]["image"]["failed"], 2)
+        self.assertEqual(result["generations"]["image"]["total"], 6)
         self.assertEqual(result["error_reasons"][0], {"code": "PROVIDER_UNAVAILABLE", "count": 2})
         generation_query = pool.connection_obj.queries[1][0]
         self.assertIn("status IN ('completed', 'failed')", generation_query)

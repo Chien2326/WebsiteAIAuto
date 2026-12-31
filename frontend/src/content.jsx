@@ -61,7 +61,9 @@ function PostCard({ post, featured = false }) {
   const hasCover = Boolean(post.cover_image_url);
   return <article className="post-card">
     <Link to={`/news/${post.slug}`} className={`post-card-link${featured ? " is-featured" : ""}${featured && !hasCover ? " is-text-only" : ""}`}>
-      {hasCover && <img className="post-cover-image" src={post.cover_image_url} alt={`Ảnh bìa: ${post.title}`} loading="lazy" />}
+      {hasCover
+        ? <img className="post-cover-image" src={post.cover_image_url} alt={`Ảnh bìa: ${post.title}`} loading="lazy" />
+        : !featured && <span className="post-cover-fallback" aria-hidden="true"><span>C9Studio</span><small>{CATEGORY_LABELS[post.category] || "Tin tức"}</small></span>}
       <span className="post-card-content">
       <span className={`post-category category-${post.category}`}>{CATEGORY_LABELS[post.category]}</span>
       <h3>{post.title}</h3>
@@ -385,7 +387,7 @@ export function PrivacyPage() {
     <h2>3. Chia sẻ với bên thứ ba</h2>
     <ul>
       <li><strong>Nhà cung cấp mô hình AI (Pollinations):</strong> nhận nội dung mô tả để tạo kết quả. Không nhận email hay thông tin tài khoản của bạn.</li>
-      <li><strong>Cổng thanh toán (VNPay, MoMo, payOS):</strong> xử lý giao dịch theo chính sách bảo mật của từng cổng.</li>
+      <li><strong>Cổng thanh toán (payOS):</strong> xử lý giao dịch theo chính sách bảo mật của cổng thanh toán.</li>
     </ul>
     <p>Chúng tôi không bán dữ liệu cá nhân và không dùng công cụ quảng cáo hay theo dõi của bên thứ ba.</p>
     <h2>4. Cookie và lưu trữ trên trình duyệt</h2>
