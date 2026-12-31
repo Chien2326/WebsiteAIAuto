@@ -121,7 +121,6 @@ function GenerationPromptModal({ item, onClose, onUnpublished }) {
 function AdminShell({ title, eyebrow, children, className = "", backTo = "", backLabel = "Quay lại", parentCrumb = null, subtitle = "", isSubpage = false }) {
   useTitle(title ? `Quản trị · ${title}` : "Quản trị");
   const { user, logout } = useAuth();
-  const navigate = useNavigate();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openContactCount, setOpenContactCount] = useState(0);
@@ -135,7 +134,6 @@ function AdminShell({ title, eyebrow, children, className = "", backTo = "", bac
   async function handleLogout() {
     try {
       await logout();
-      navigate("/");
     } catch (error) {
       window.alert(error.message);
     }

@@ -15,7 +15,7 @@ from app.services.ai_errors import AIProviderError
 from app.services.ai_image import generate_image
 from app.services.ai_website import generate_website
 from app.services.generations import GenerationAsset, GenerationOutput
-from app.services.site_builder import Theme
+from app.services.site_builder import Theme, default_design_for_style
 from app.services import provider_keys, model_settings
 
 
@@ -90,7 +90,7 @@ async def create_website(
         else:
             selected_palette = ("blue", "terracotta", "night", "rose")[sum(prompt_context.encode("utf-8")) % 4]
 
-    theme = Theme(palette=selected_palette, style=selected_type, language=payload.language)
+    default_design = default_design_for_style(selected_type)
 
     async def produce() -> GenerationOutput:
         copy = None
@@ -108,6 +108,16 @@ async def create_website(
                     raise
         if copy is None:
             raise last_error or AIProviderError(503, "Không có API key khả dụng.")
+        design = copy.design
+        theme = Theme(
+            palette=selected_palette,
+            style=selected_type,
+            language=payload.language,
+            hero_layout=design.hero_layout if design else default_design["hero_layout"],
+            font_pair=design.font_pair if design else default_design["font_pair"],
+            surface=design.surface if design else default_design["surface"],
+            radius=design.radius if design else default_design["radius"],
+        )
         site = {
             "version": 2,
             "spec": copy.to_spec().model_dump(mode="json"),

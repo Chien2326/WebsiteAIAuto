@@ -39,7 +39,12 @@ SYSTEM_PROMPT = (
     "items; a contact section inviting visitors to get in touch; a one-line footer. "
     "Do not invent testimonials, reviews, awards, prices, statistics, addresses, "
     "phone numbers, or email addresses. hero_image_prompt must be an English "
-    "description of a photo for the hero section, with no text or logos in the image."
+    "description of a photo for the hero section, with no text or logos in the image. "
+    "Also populate the `design` object to choose a distinct, fitting visual system "
+    "(hero_layout, font_pair, surface, radius, and section variants) matching the subject's mood "
+    "instead of always using defaults (e.g., editorial/serif/timeline for culture or heritage, "
+    "full_bleed/serif/rounded for hospitality or coffee, split/sans/bento/brutal or glass for tech/agency, "
+    "centered or editorial/mono/list/sharp for portfolio)."
 )
 
 

@@ -26,8 +26,11 @@ import { ChatWidget } from "./chat-widget.jsx";
 import { ErrorPage, GlobalErrorHandler } from "./error-pages.jsx";
 
 function AuthProvider({ children }) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [sessionError, setSessionError] = useState("");
   const [config, setConfig] = useState({
     registration_enabled: false,
@@ -66,11 +69,18 @@ function AuthProvider({ children }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (isLoggingOut && !user && location.pathname === "/") {
+      setIsLoggingOut(false);
+    }
+  }, [isLoggingOut, user, location.pathname]);
+
   const login = async (email, password) => {
     const signedInUser = await api("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
+    setIsLoggingOut(false);
     setUser(signedInUser);
     return signedInUser;
   };
@@ -80,6 +90,7 @@ function AuthProvider({ children }) {
       method: "POST",
       body: JSON.stringify(payload),
     });
+    setIsLoggingOut(false);
     setUser(newUser);
     return newUser;
   };
@@ -91,11 +102,13 @@ function AuthProvider({ children }) {
 
   const logout = async () => {
     await api("/api/auth/logout", { method: "POST" });
+    setIsLoggingOut(true);
+    navigate("/", { replace: true });
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, setUser, setCredits, loading, sessionError, config, login, register, logout }}>
+    <AuthContext.Provider value={{ user, setUser, setCredits, loading, isLoggingOut, sessionError, config, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );
@@ -103,7 +116,6 @@ function AuthProvider({ children }) {
 
 function Layout({ children }) {
   const { user, logout } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -113,7 +125,6 @@ function Layout({ children }) {
   async function handleLogout() {
     try {
       await logout();
-      navigate("/");
     } catch (error) {
       window.alert(error.message);
     }
@@ -272,10 +283,13 @@ function Layout({ children }) {
 }
 
 function RequireUser({ children, admin = false }) {
-  const { user, loading } = useAuth();
+  const { user, loading, isLoggingOut } = useAuth();
   const location = useLocation();
   if (loading) return <main className="dashboard"><p>Đang tải...</p></main>;
-  if (!user) return <Navigate to="/401" replace state={{ from: location.pathname }} />;
+  if (!user) {
+    if (isLoggingOut) return null;
+    return <Navigate to="/401" replace state={{ from: location.pathname }} />;
+  }
   if (admin && user.role !== "admin") return <Navigate to="/403" replace />;
   return children;
 }
